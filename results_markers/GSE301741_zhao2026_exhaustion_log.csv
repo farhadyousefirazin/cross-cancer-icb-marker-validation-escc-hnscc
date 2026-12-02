@@ -1,0 +1,8 @@
+"Step","Item","Detail"
+"Before","Patients with 'pre' samples and a usable response label","11 (6 responders, 5 non-responders)"
+"Left out","OCSCC38","only 8 cells (minimum 20)"
+"Cells","'pre' cells of this cell type, all patients","2,841"
+"Cells","Cells of the patients used","2,833"
+"After","Patients used for the AUC","10 (5 responders, 5 non-responders)"
+"Genes","Marker genes found in the dataset","8 of 8"
+"Genes","Marker genes missing","none"

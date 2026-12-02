@@ -1,0 +1,34 @@
+# Cross-cancer marker test: all results in one chunk
+
+Run the one chunk below. It loads the data, prints the dataset information and tests every
+marker group listed in `../markers/00_EDIT_paper_info.R` (the only file to edit). Tables, plots
+and Word reports are saved in `../results_markers/`.
+
+```{r run_all}
+# ONE CHUNK = everything. Dataset, columns, paper and markers are set in ../markers/00_EDIT_paper_info.R
+library(Seurat)
+source("../markers/00_EDIT_paper_info.R")
+
+# 1. Data: loaded once per R session (it loads again if data_path changes)
+if (!exists("obj") || !exists("obj_file") || obj_file != data_path) {
+  obj <- readRDS(data_path)
+  obj_file <- data_path
+}
+meta <- obj@meta.data
+need <- c(col_patient, col_time, col_outcome, col_celltype)
+if (!all(need %in% colnames(meta))) stop("Columns not in the object: ", paste(setdiff(need, colnames(meta)), collapse = ", "))
+
+# 2. Dataset information
+obj                                                            # number of genes and cells
+dim(GetAssayData(obj, layer = "counts"))                       # raw counts: genes x cells (UCell needs raw counts)
+pt <- unique(meta[, c(col_patient, col_time, col_outcome)])    # one row per patient and timepoint
+rownames(pt) <- NULL
+pt
+table(time = pt[[col_time]], outcome = pt[[col_outcome]])      # samples per timepoint and outcome
+addmargins(table(cell_type = meta[[col_celltype]], time = meta[[col_time]], useNA = "ifany"))   # cells per cell type (NA = no label, left out)
+colSums(is.na(meta[, need]))                                   # cells with a missing label, per column
+
+# 3. All experiments (tables, plots and Word reports go to ../results_markers/)
+run_only <- NULL    # NULL = every experiment; or c("zhao2026_gp1") to run only that one
+source("../markers/04_run_all.R")
+```

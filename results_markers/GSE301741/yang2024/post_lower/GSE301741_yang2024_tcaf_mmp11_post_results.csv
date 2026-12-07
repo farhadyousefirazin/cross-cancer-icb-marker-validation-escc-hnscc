@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE301741","yang2024_tcaf_mmp11_post","tCAF-MMP11 (after treatment)","Yang 2024, Nat Commun. Single-cell sequencing reveals immune features of treatment response to neoadjuvant immunochemotherapy in esophageal squamous cell carcinoma","Fibroblast + Myofibroblast","post","lower",30,30,10,6,0.75,0.45,0.966666666666667,"Inconclusive"

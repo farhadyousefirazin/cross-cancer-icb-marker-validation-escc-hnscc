@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE301741","liu2023_bfoc_neil1","Bfoc-NEIL1 follicular B cell genes, higher in CR (after treatment)","Liu 2023, Cancer Cell. Progenitor-like exhausted SPRY1+CD8+ T cells potentiate responsiveness to neoadjuvant PD-1 blockade in esophageal squamous cell carcinoma","B-cell","post","higher",29,30,10,5,0.5,0.199500000000001,0.82,"Inconclusive"

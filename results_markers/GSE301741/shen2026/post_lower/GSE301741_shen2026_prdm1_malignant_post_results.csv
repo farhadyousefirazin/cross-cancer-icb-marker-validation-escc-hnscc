@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE301741","shen2026_prdm1_malignant_post","PRDM1+ malignant cell genes, higher in NMPR (after treatment)","Shen 2026, Adv Sci. PRDM1+ Malignant Cells Mediate an Immunosuppressive Landscape and Resistance to Neoadjuvant Chemoradiotherapy and Immunotherapy in Esophageal Squamous Cell Carcinoma","Cancer cell","post","lower",7,7,9,6,0.592592592592593,0.296296296296296,0.888888888888889,"Inconclusive"

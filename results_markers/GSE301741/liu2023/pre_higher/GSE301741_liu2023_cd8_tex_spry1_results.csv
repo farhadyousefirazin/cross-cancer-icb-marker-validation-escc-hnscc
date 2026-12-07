@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE301741","liu2023_cd8_tex_spry1","CD8 Tex-SPRY1 genes, higher in CR (before treatment)","Liu 2023, Cancer Cell. Progenitor-like exhausted SPRY1+CD8+ T cells potentiate responsiveness to neoadjuvant PD-1 blockade in esophageal squamous cell carcinoma","CD8","pre","higher",30,30,5,5,0.4,0.04,0.8,"Inconclusive"

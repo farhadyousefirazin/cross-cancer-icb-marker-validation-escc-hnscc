@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE301741","zhang2024_cd55_bm","CD55+ memory B cell signature, higher in non-responders (after treatment)","Zhang 2024, EBioMedicine. Genomic profiling and associated B cell lineages delineate the efficacy of neoadjuvant anti-PD-1-based therapy in oesophageal squamous cell carcinoma","B-cell","post","lower",16,16,10,5,0.66,0.34,0.94,"Inconclusive"

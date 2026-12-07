@@ -1,0 +1,3 @@
+"marker_group","time_point","direction","result","AUC","CI_low","CI_high","responders","non_responders","cell_type","genes_used","how_to_read","experiment","dataset"
+"LMO2+ germinal center B cell signature, higher in responders (after treatment)","post","higher","Inconclusive",0.48,0.14,0.82,10,5,"B-cell","16 of 16","association only (not baseline samples)","zhang2024_lmo2_gcb","GSE301741"
+"CD55+ memory B cell signature, higher in non-responders (after treatment)","post","lower","Inconclusive",0.66,0.34,0.94,10,5,"B-cell","16 of 16","association only (not baseline samples)","zhang2024_cd55_bm","GSE301741"

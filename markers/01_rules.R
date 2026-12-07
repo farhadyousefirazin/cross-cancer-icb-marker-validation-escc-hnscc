@@ -4,7 +4,7 @@
 # Read by 04_run_all.R.
 
 # 1. Output folder and report format ----
-out_dir       <- file.path(project_root, "results_markers")   # reports and tables are saved here (project_root is set by 04_run_all.R)
+out_dir       <- file.path(project_root, "results_markers")   # every paper gets its own folder in here (project_root is set by 04_run_all.R)
 report_format <- "word_document"             # or "html_document" or "pdf_document" (pdf needs LaTeX)
 
 # 2. Rules for patients and the AUC ----
@@ -25,3 +25,15 @@ get_label <- function(a, lo, hi) {
 
 # 4. Number format used in the reports ----
 fmt <- function(x, d = 2) ifelse(is.na(x), "NA", formatC(x, format = "f", digits = d))
+
+# 5. Where the results of a paper go ----
+# One folder per paper inside out_dir, named from the start of paper_name ("Shen 2026, Adv Sci. ..." -> shen2026).
+# It holds the paper summary file, the table with all the results of the paper, and four folders; each experiment is saved
+# in the folder of its time point and direction.
+result_subdirs <- c("pre_higher", "pre_lower", "post_higher", "post_lower")
+paper_slug <- function(name) {
+  s <- tolower(gsub("[^A-Za-z0-9]+", "", sub(",.*$", "", name)))
+  if (nchar(s) == 0) "paper" else substr(s, 1, 40)
+}
+paper_dir_now <- function() file.path(out_dir, paper_slug(paper_name))
+results_table_name <- function() paste0("ALL_results_", dataset_name, "_", paper_slug(paper_name), ".csv")   # all results of this paper

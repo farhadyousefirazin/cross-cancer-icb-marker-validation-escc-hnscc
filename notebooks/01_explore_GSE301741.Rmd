@@ -4,6 +4,17 @@ Run the one chunk below. It loads the data, prints the dataset information and t
 marker group listed in `../markers/00_EDIT_paper_info.R` (the only file to edit). Tables, plots
 and Word reports are saved in `../results_markers/`.
 
+```{r cell_types}
+# Only prints the cell type names in the data (to copy into cell_type in 00_EDIT_paper_info.R)
+library(Seurat)
+source("../markers/00_EDIT_paper_info.R")
+if (!exists("obj") || !exists("obj_file") || obj_file != data_path) {
+  obj <- readRDS(data_path)
+  obj_file <- data_path
+}
+sort(unique(as.character(obj@meta.data[[col_celltype]])))
+```
+
 ```{r run_all}
 # ONE CHUNK = everything. Dataset, columns, paper and markers are set in ../markers/00_EDIT_paper_info.R
 library(Seurat)
@@ -29,6 +40,6 @@ addmargins(table(cell_type = meta[[col_celltype]], time = meta[[col_time]], useN
 colSums(is.na(meta[, need]))                                   # cells with a missing label, per column
 
 # 3. All experiments (tables, plots and Word reports go to ../results_markers/)
-run_only <- NULL    # NULL = every experiment; or c("zhao2026_gp1") to run only that one
+run_only <- NULL    # NULL = every experiment of the paper set in 00_EDIT_paper_info.R; or c("some_id") for one of them
 source("../markers/04_run_all.R")
 ```

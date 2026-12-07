@@ -1,0 +1,48 @@
+# ARCHIVED paper. This file is NOT read by the pipeline.
+# To test this paper again: in 00_EDIT_paper_info.R replace the paper_name, paper_link and paper_about lines (PART 2)
+# and every add_experiment( ... ) block of PART 3 with the lines below. Keep the other lines of that file as they are.
+
+paper_name <- "Zhang 2024, EBioMedicine. Genomic profiling and associated B cell lineages delineate the efficacy of neoadjuvant anti-PD-1-based therapy in oesophageal squamous cell carcinoma"
+paper_link <- "https://doi.org/10.1016/j.ebiom.2024.104971"
+paper_about <- paste0(                       # optional: a few plain sentences about the paper for the paper summary; "" = leave it out
+  "Study of 24 patients with locally advanced esophageal squamous cell carcinoma (ESCC) who received neoadjuvant anti-PD-1 therapy plus paclitaxel-platinum chemotherapy (2 to 4 cycles) before surgery. ",
+  "Responders had a Mandard tumor regression grade of 1-2 (12 patients) and non-responders a grade of 3-5 (12 patients). ",
+  "The single-cell data come from the tumors of 10 patients removed at surgery, so after treatment, and hold only CD45+ immune cells (32,429 cells).")
+
+# About the trial and its patients: see paper_about in PART 2.
+# The match to this dataset is loose: here responders are PR/mPR and non-responders NR (PART 1); the paper's groups are Mandard grade 1-2 against 3-5.
+# All single-cell data of the paper are from after treatment, so both groups are tested after treatment only: the test shows how the genes go with the response, it is not a prediction.
+# The gene lists are the two signatures printed in Table S4a (made from the top genes of the Bm_CD55 and GCB_LMO2 subsets), used as printed.
+# Left out on purpose: the differential expression lists of Tables S6 and S8 (the paper names a few genes there but sets no gene list or cut-off)
+# and the other signatures of Table S4a (TLS, B cell activation, GC initiation, MHC II, memory B), which come from other papers.
+# Cell type names below are written exactly as in this dataset: B-cell.
+
+# Experiment 1: LMO2+ germinal center B cells, signature higher in B cells of responders after treatment
+add_experiment(
+  id        = "zhang2024_lmo2_gcb",
+  group     = "LMO2+ germinal center B cell signature, higher in responders (after treatment)",
+  cell_type = "B-cell",
+  timepoint = "post",
+  direction = "higher",
+  genes     = c("IRF4","MEF2C","MYC","IRF8","CCDC88A","TCF3","RGS13","SPIB","DOCK8","BCL6","LMO2","MARCKSL1","CPNE3","BACH2","SYNE2","EBF1"),
+  notes     = paste0(
+    "Zhang 2024: the signature of the LMO2+ germinal center B cell subset (GCB_LMO2) showed a dominance of B cells from responders (Figure 4j). ",
+    "The 16 genes are the signature as printed in Table S4a. The paper's own test is of the same kind: a signature score in B cells, responders against non-responders, ",
+    "in tumors taken after treatment. The dataset has one B-cell label, so germinal center B cells are not separated from the other B cells. ",
+    "Five genes (LMO2, RGS13, CPNE3, IRF8, MARCKSL1) are also in the Liu 2023 Bfoc-NEIL1 list, so the two experiments are partly the same test.")
+)
+
+# Experiment 2: CD55+ memory B cells, signature higher in B cells of non-responders after treatment
+add_experiment(
+  id        = "zhang2024_cd55_bm",
+  group     = "CD55+ memory B cell signature, higher in non-responders (after treatment)",
+  cell_type = "B-cell",
+  timepoint = "post",
+  direction = "lower",
+  genes     = c("LMNA","EGR3","CDKN1A","NR4A3","KDM6B","MIR155HG","NR4A2","NFKBID","CD55","AHNAK","NPM1","NME2","DDX21","APEX1","SERBP1","ELL2"),
+  notes     = paste0(
+    "Zhang 2024: the gene set of the CD55+ memory B cells (Bm_CD55) was increased among B cells from non-responders (Figure 5a); ",
+    "higher in non-responders means lower in responders. The 16 genes are the signature as printed in Table S4a. ",
+    "The paper's own test is of the same kind: a signature score in B cells, responders against non-responders, in tumors taken after treatment. ",
+    "The dataset has one B-cell label, so memory B cells are not separated from the other B cells.")
+)

@@ -1,0 +1,73 @@
+---
+title: "03_run_GSE286827"
+output: html_document
+---
+
+Tests the marker groups of every finished paper on GSE286827 (Cha 2025, HNSCC). Run the chunk `load_data` first (it loads the data once), then the chunk of any paper, in any order. Each paper chunk reads its paper from `../markers/papers_done/<paper>.R`, so the paper in `00_EDIT_paper_info.R` is not used. The dataset comes from PART 1 of `../markers/00_EDIT_paper_info.R`. Tables, plots and Word reports of a paper are saved in `../results_markers/GSE286827/<paper>/`.
+
+```{r load_data}
+library(Seurat)
+source("../markers/00_EDIT_paper_info.R")      # only PART 1 (the dataset) is used here
+
+if (dataset_name != "GSE286827") stop("PART 1 of markers/00_EDIT_paper_info.R is still set for ", dataset_name, ". Set it for GSE286827 first.")
+
+# Data: loaded once per R session (it loads again if data_path changes)
+if (!exists("obj") || !exists("obj_file") || obj_file != data_path) {
+  obj <- readRDS(data_path)
+  obj_file <- data_path
+}
+meta <- obj@meta.data
+need <- c(col_patient, col_time, col_outcome, col_celltype)
+if (!all(need %in% colnames(meta))) stop("Columns not in the object: ", paste(setdiff(need, colnames(meta)), collapse = ", "))
+lost <- setdiff(c(responder_labels, nonresponder_labels), unique(as.character(meta[[col_outcome]])))
+if (length(lost) > 0) stop("These labels of PART 1 are not in the column ", col_outcome, ": ", paste(lost, collapse = ", "))
+
+# Dataset information
+obj                                                            # number of genes and cells
+pt <- unique(meta[, c(col_patient, col_time, col_outcome)])    # one row per patient and timepoint
+table(time = pt[[col_time]], outcome = pt[[col_outcome]])      # samples per timepoint and outcome
+addmargins(table(cell_type = meta[[col_celltype]], time = meta[[col_time]], useNA = "ifany"))   # cells per cell type
+
+# Runs the experiments of one paper: paper = the name of a file in ../markers/papers_done (without .R)
+run_paper <- function(paper) {
+  paper_file <<- paper                         # read by 04_run_all.R
+  on.exit(paper_file <<- NULL)
+  source("../markers/04_run_all.R")
+}
+```
+
+## Ji 2024
+
+```{r ji2024}
+run_paper("ji2024")
+```
+
+## Liu 2023
+
+```{r liu2023}
+run_paper("liu2023")
+```
+
+## Shen 2026
+
+```{r shen2026}
+run_paper("shen2026")
+```
+
+## Yang 2024
+
+```{r yang2024}
+run_paper("yang2024")
+```
+
+## Zhang 2024
+
+```{r zhang2024}
+run_paper("zhang2024")
+```
+
+## Zhao 2026
+
+```{r zhao2026}
+run_paper("zhao2026")
+```

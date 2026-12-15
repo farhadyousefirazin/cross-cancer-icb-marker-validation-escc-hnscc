@@ -10,10 +10,14 @@
 # Needs: a Seurat object called `obj` already loaded in the R session (the chunk in the .Rmd loads it from data_path).
 # Optional: set run_only <- c("zhao2026_gp1") BEFORE running this file to run only the experiments with those ids.
 #           run_only <- NULL (or not set) runs all of them.
+# Optional: set paper_file <- "zhao2026" BEFORE running this file to take the paper from papers_done/zhao2026.R instead of from
+#           00_EDIT_paper_info.R (paper name, link, text and every add_experiment of that archive file). Only PART 1 of
+#           00_EDIT_paper_info.R (the dataset) is used then. paper_file <- NULL (or not set) = the paper in 00_EDIT_paper_info.R.
 #
 # Folder layout (the project folder holds all three):
 #   markers/          these files
-#   results_markers/  one folder per paper (named from paper_name, e.g. shen2026) with the paper summary, a results table and four folders:
+#   results_markers/  one folder per dataset (dataset_name, e.g. GSE286827); in it one folder per paper (named from paper_name, e.g. shen2026)
+#                     with the paper summary, a results table and four folders:
 #                     pre_higher, pre_lower, post_higher, post_lower (each experiment goes in the folder of its time point and direction)
 #   notebooks/        the .Rmd (R runs its chunks inside this folder)
 
@@ -33,6 +37,16 @@ suppressPackageStartupMessages({
 })
 paper_about <- ""                            # default; 00_EDIT_paper_info.R may set it (so an old text cannot stay from the previous paper)
 source(file.path(code_dir, "00_EDIT_paper_info.R"))
+if (exists("paper_file") && !is.null(paper_file)) {
+  # The paper comes from an archive file: its experiments replace the ones of 00_EDIT_paper_info.R
+  archive_dir  <- file.path(code_dir, "papers_done")
+  archive_file <- file.path(archive_dir, paste0(sub("\\.R$", "", as.character(paper_file)[1]), ".R"))
+  if (!file.exists(archive_file)) stop("No archive file ", archive_file, ". Files in papers_done: ",
+                                       paste(list.files(archive_dir, pattern = "\\.R$"), collapse = ", "))
+  experiments <- list()                      # drop the experiments of 00_EDIT_paper_info.R (add_experiment() adds to this list)
+  paper_about <- ""                          # so that an old text cannot stay
+  source(archive_file)
+}
 source(file.path(code_dir, "01_rules.R"))
 source(file.path(code_dir, "02_report_writer.R"))
 source(file.path(code_dir, "03_engine.R"))

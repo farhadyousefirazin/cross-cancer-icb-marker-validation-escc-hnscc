@@ -4,7 +4,7 @@
 # Read by 04_run_all.R.
 
 # 1. Output folder and report format ----
-out_dir       <- file.path(project_root, "results_markers")   # every paper gets its own folder in here (project_root is set by 04_run_all.R)
+out_dir       <- file.path(project_root, "results_markers", dataset_name)   # one folder per dataset (dataset_name is set in PART 1 of 00_EDIT_paper_info.R); in it, every paper gets its own folder
 report_format <- "word_document"             # or "html_document" or "pdf_document" (pdf needs LaTeX)
 
 # 2. Rules for patients and the AUC ----

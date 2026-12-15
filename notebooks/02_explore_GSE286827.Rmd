@@ -1,0 +1,190 @@
+---
+title: "02_explore_GSE286827"
+output: html_document
+---
+
+Explores the downloaded files of GSE286827 (Cha 2025, HNSCC), one folder per cell group (`E:/Data/27/<folder>`). Nothing is changed or saved. Run the chunks one by one; each prints its tables under it. The counts of `immunecells_broad` are big (1 GB packed), so run that chunk alone and wait.
+
+```{r setup}
+suppressPackageStartupMessages(library(Matrix))
+root <- "E:/Data/27"
+
+# The files are gzip-packed twice, so readRDS needs a second unpacking step.
+rd <- function(f) tryCatch(readRDS(f), error = function(e) readRDS(gzcon(gzfile(f, "rb"))))
+
+# One row per folder: the count file, the metadata file and the column with the label of each cell
+groups <- data.frame(
+  folder = c("immunecells_broad", "Malignant", "Bcells", "CD4T", "CD8T", "TAMs", "TumorSpecific_CD8T"),
+  count  = c("GSE286827_countdata_immunecells_broad", "GSE286827_countdata_Malignant", "GSE286827_countdata_Bcells",
+             "GSE286827_countdata_CD4T", "GSE286827_countdata_CD8T", "GSE286827_countdata_TAMs",
+             "GSE286827_countdata_TumorSpecific_CD8T"),
+  meta   = c("GSE286827_metadata_immunecells_broad", "GSE286827_metadata_Malignant", "GSE286827_metadata_Bcells",
+             "GSE286827_metadata_CD4T_TCR", "GSE286827_metadata_CD8T_TCR", "GSE286827_metadata_TAMs",
+             "GSE286827_metadata_TumorSpecific_CD8T"),
+  label  = c("manual_celltype_broad", "pan_cancer_subcluster", "b_subcluster", "cd4t_subcluster",
+             "cd8t_subcluster", "tams_subcluster", "tpex_subcluster"),
+  stringsAsFactors = FALSE)
+file_of <- function(g, kind) file.path(root, g$folder, paste0(g[[kind]], ".rds.gz"))
+groups
+```
+
+```{r functions}
+# Prints what the metadata of one folder holds. Returns the metadata (invisibly) for explore_counts().
+explore_meta <- function(folder, min_cells = 20) {
+  g <- groups[groups$folder == folder, ]
+  m <- rd(file_of(g, "meta"))
+  m[] <- lapply(m, function(x) if (is.factor(x)) as.character(x) else x)
+  lab <- g$label
+  cat("==================== ", folder, " ====================\n", sep = "")
+  cat("METADATA: ", nrow(m), " cells, ", ncol(m), " columns, ", length(unique(m$Patient)), " patients\n", sep = "")
+  cat("Columns: ", paste(colnames(m), collapse = ", "), "\n", sep = "")
+
+  cat("\nCells per label (column ", lab, "):\n", sep = "")
+  print(sort(table(m[[lab]]), decreasing = TRUE))
+
+  pt <- unique(m[, c("Patient", "Time", "response_final")])
+  cat("\nPatients by time point and response (R = responder, NR = non-responder):\n")
+  print(table(Time = pt$Time, Response = pt$response_final))
+
+  # patients that have at least min_cells cells of a label (the ones usable for an AUC)
+  n <- as.data.frame(table(Label = m[[lab]], Patient = m$Patient, Time = m$Time), stringsAsFactors = FALSE)
+  n <- n[n$Freq >= min_cells, ]
+  n$Response <- m$response_final[match(n$Patient, m$Patient)]
+  for (tp in c("pre", "post")) {
+    k <- n[n$Time == tp, ]
+    cat("\nPatients with at least ", min_cells, " cells of the label, ", tp, " (rows = label):\n", sep = "")
+    print(table(Label = k$Label, Response = k$Response))
+  }
+
+  if ("expansion_status" %in% colnames(m)) {
+    cat("\nTCR expansion status:\n"); print(table(m$expansion_status, useNA = "ifany"))
+  }
+  invisible(m)
+}
+
+# Loads the count file of one folder and prints what it holds, then frees the memory.
+explore_counts <- function(folder, m) {
+  g <- groups[groups$folder == folder, ]
+  cat("\nCOUNTS (loading; this can take a few minutes)\n")
+  x <- rd(file_of(g, "count"))
+  if (!inherits(x, "dgCMatrix")) x <- as(x, "CsparseMatrix")
+  cat("Genes x cells: ", nrow(x), " x ", ncol(x), "\n", sep = "")
+  cat("Cell names match the metadata: ", all(colnames(x) %in% rownames(m)),
+      " | same order: ", identical(colnames(x), rownames(m)), "\n", sep = "")
+  v <- x@x[seq_len(min(1e6, length(x@x)))]
+  cat("Whole numbers (raw counts): ", all(v == round(v)), " | highest count: ", max(x@x), "\n", sep = "")
+
+  n_count <- Matrix::colSums(x)
+  n_feat  <- diff(x@p)
+  mt      <- grepl("^MT-", rownames(x))
+  pct_mt  <- 100 * Matrix::colSums(x[mt, , drop = FALSE]) / n_count
+  cat("\nQuality per cell:\n")
+  print(summary(data.frame(nCount = n_count, nFeature = n_feat, percent_mt = pct_mt)))
+
+  top <- sort(Matrix::rowSums(x), decreasing = TRUE)[1:10]
+  cat("\nTop 10 genes (% of all counts):\n")
+  print(round(100 * top / sum(n_count), 2))
+  rm(x); invisible(gc())
+  invisible(NULL)
+}
+```
+
+## immunecells_broad
+
+```{r immunecells_broad}
+m <- explore_meta("immunecells_broad")
+explore_counts("immunecells_broad", m)
+```
+
+## Malignant
+
+```{r Malignant}
+m <- explore_meta("Malignant")
+explore_counts("Malignant", m)
+```
+
+## Bcells
+
+```{r Bcells}
+m <- explore_meta("Bcells")
+explore_counts("Bcells", m)
+```
+
+## CD4T
+
+```{r CD4T}
+m <- explore_meta("CD4T")
+explore_counts("CD4T", m)
+```
+
+## CD8T
+
+```{r CD8T}
+m <- explore_meta("CD8T")
+explore_counts("CD8T", m)
+```
+
+## TAMs
+
+```{r TAMs}
+m <- explore_meta("TAMs")
+explore_counts("TAMs", m)
+```
+
+## TumorSpecific_CD8T
+
+```{r TumorSpecific_CD8T}
+m <- explore_meta("TumorSpecific_CD8T")
+explore_counts("TumorSpecific_CD8T", m)
+```
+
+## Cells shared between folders
+
+```{r overlap}
+# Number of cell names found in both folders (the diagonal is the number of cells of the folder).
+ids <- lapply(setNames(groups$folder, groups$folder), function(f) rownames(rd(file_of(groups[groups$folder == f, ], "meta"))))
+ov <- sapply(ids, function(a) sapply(ids, function(b) length(intersect(a, b))))
+ov
+```
+```{r}
+source("../markers/build_object_GSE286827.R")
+```
+
+```{r}
+suppressPackageStartupMessages(library(Seurat))
+f <- list.files("E:/Data/27/built", pattern = "Seurat_Object.*\\.rds$", full.names = TRUE)
+if (length(f) == 0) stop("No object in E:/Data/27/built yet. Run the build chunk first.")
+f <- f[1]
+obj  <- readRDS(f)
+meta <- obj@meta.data
+
+cat("FILE:", basename(f), "|", round(file.size(f) / 1024^3, 2), "GB\n")
+cat("GENES x CELLS:", nrow(obj), "x", ncol(obj), "| PATIENTS:", length(unique(meta$Patient)), "\n")
+ok <- tryCatch({ x <- GetAssayData(obj, layer = "counts")[, 1:2000]; all(x@x == round(x@x)) }, error = function(e) NA)
+cat("COUNTS ARE WHOLE NUMBERS (first 2000 cells):", ok, "\n")
+
+cat("\nMETADATA COLUMNS:\n")
+print(colnames(meta))
+
+cat("\nCELLS PER Refined_Celltype:\n")
+print(sort(table(meta$Refined_Celltype), decreasing = TRUE))
+
+cat("\nCELLS PER treatment x outcome:\n")
+print(table(meta$treatment, meta$outcome))
+
+cat("\nPATIENTS PER treatment x outcome:\n")
+pt <- unique(meta[, c("Patient", "treatment", "outcome")])
+print(table(pt$treatment, pt$outcome))
+
+for (tp in c("pre", "post")) {
+  s    <- meta[meta$treatment == tp, ]
+  n    <- table(s$Refined_Celltype, s$Patient)
+  resp <- tapply(s$outcome, s$Patient, function(x) x[1])
+  res  <- data.frame(
+    R  = rowSums(n[, names(resp)[resp == "R"],  drop = FALSE] >= 20),
+    NR = rowSums(n[, names(resp)[resp == "NR"], drop = FALSE] >= 20))
+  cat("\nPATIENTS WITH AT LEAST 20 CELLS AT", toupper(tp), "(R / NR):\n")
+  print(res[order(-rowSums(res)), ])
+}
+```
+

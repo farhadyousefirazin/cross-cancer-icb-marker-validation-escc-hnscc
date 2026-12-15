@@ -1,0 +1,7 @@
+"Step","Item","Detail"
+"Before","Patients with 'post' samples and a usable response label","28 (7 responders, 21 non-responders)"
+"Cells","'post' cells of this cell type, all patients","7,606"
+"Cells","Cells of the patients used","7,606"
+"After","Patients used for the AUC","28 (7 responders, 21 non-responders)"
+"Genes","Marker genes found in the dataset","5 of 5"
+"Genes","Marker genes missing","none"

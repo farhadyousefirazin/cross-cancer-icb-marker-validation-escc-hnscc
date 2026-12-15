@@ -1,0 +1,7 @@
+"marker_group","time_point","direction","result","AUC","CI_low","CI_high","responders","non_responders","cell_type","genes_used","how_to_read","experiment","dataset"
+"CD8 Tex-CXCL13 (before treatment)","pre","higher","Inconclusive",0.52,0.31,0.73,7,21,"CD8","30 of 30","prediction (baseline samples)","yang2024_cd8_tex_cxcl13","GSE286827"
+"CD8 Tex-CXCL13 (after treatment)","post","lower","Works",0.79,0.56,0.96,7,21,"CD8","30 of 30","association only (not baseline samples)","yang2024_cd8_tex_cxcl13_post","GSE286827"
+"CD8 Tex-STMN1 (after treatment)","post","lower","Inconclusive",0.65,0.42,0.84,7,21,"CD8","29 of 30","association only (not baseline samples)","yang2024_cd8_tex_stmn1_post","GSE286827"
+"CD4 Treg-TNFRSF4 (after treatment)","post","lower","Inconclusive",0.58,0.32,0.8,7,21,"Treg","28 of 30","association only (not baseline samples)","yang2024_treg_tnfrsf4_post","GSE286827"
+"tCAF-MMP11 (after treatment)","post","lower","Inconclusive",0.59,0.28,0.86,5,17,"Fibroblast + Myofibroblast","30 of 30","association only (not baseline samples)","yang2024_tcaf_mmp11_post","GSE286827"
+"Macro-SPP1 (after treatment)","post","lower","Inconclusive",0.65,0.37,0.89,7,21,"Macrophage","30 of 30","association only (not baseline samples)","yang2024_macro_spp1_post","GSE286827"

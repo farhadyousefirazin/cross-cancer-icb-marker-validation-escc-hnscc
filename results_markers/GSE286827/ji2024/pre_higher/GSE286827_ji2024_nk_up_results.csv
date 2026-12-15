@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE286827","ji2024_nk_up","NK genes higher in pCR, before treatment","Ji 2024, Genome Med. Single-cell profiling of response to neoadjuvant chemo-immunotherapy in surgically resectable esophageal squamous cell carcinoma","NK-cell","pre","higher",5,5,7,21,0.380952380952381,0.149659863945578,0.639455782312925,"Inconclusive"

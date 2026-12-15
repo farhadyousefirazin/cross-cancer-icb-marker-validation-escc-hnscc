@@ -1,0 +1,7 @@
+"marker_group","time_point","direction","result","AUC","CI_low","CI_high","responders","non_responders","cell_type","genes_used","how_to_read","experiment","dataset"
+"CD8 genes higher in pCR, before treatment","pre","higher","Inconclusive",0.46,0.25,0.67,7,21,"CD8","6 of 6","prediction (baseline samples)","ji2024_cd8_up","GSE286827"
+"CD8 genes lower in pCR, before treatment","pre","lower","Inconclusive",0.59,0.33,0.84,7,21,"CD8","7 of 7","prediction (baseline samples)","ji2024_cd8_down","GSE286827"
+"NK genes higher in pCR, before treatment","pre","higher","Inconclusive",0.38,0.15,0.64,7,21,"NK-cell","5 of 5","prediction (baseline samples)","ji2024_nk_up","GSE286827"
+"NK genes lower in pCR, before treatment","pre","lower","Inconclusive",0.36,0.13,0.61,7,21,"NK-cell","2 of 2","prediction (baseline samples)","ji2024_nk_down","GSE286827"
+"Treg genes lower in pCR, before treatment","pre","lower","Inconclusive",0.49,0.27,0.72,7,20,"Treg","33 of 33","prediction (baseline samples)","ji2024_treg_down","GSE286827"
+"Cancer cell regulon TFs, before treatment","pre","higher","Inconclusive",0.6,0.29,0.89,7,20,"Cancer cell","5 of 5","prediction (baseline samples)","ji2024_cancer_regulons","GSE286827"

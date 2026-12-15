@@ -12,18 +12,18 @@
 
 
 # PART 1 - DATASET: the data the markers are tested on ----
-dataset_name <- "GSE301741"                  # used in file names and report titles
-data_path    <- "E:/Data/41/GSE301741_Seurat_Object_QCpass_137020cells_withMetaData.rds"   # Seurat object file; use / and not backslash
+dataset_name <- "GSE286827"                  # used in file names and report titles
+data_path    <- "E:/Data/27/built/GSE286827_Seurat_Object_291727cells_withMetaData.rds"   # Seurat object file; use / and not backslash
 
 col_patient  <- "Patient"                    # names of the metadata columns in the Seurat object
 col_time     <- "treatment"                  # in this object it holds pre / post (the timepoint), not the drug
 col_outcome  <- "outcome"
 col_celltype <- "Refined_Celltype"
-col_drug     <- NULL                         # metadata column with each patient's drug, e.g. "Regimen"; NULL = none
-drug_default <- "pembrolizumab (same for all patients)"   # shown in the treatment table when col_drug is NULL
+col_drug     <- "Neoadj_type"                # metadata column with each patient's drug, e.g. "Regimen"; NULL = none
+drug_default <- "durvalumab with or without tremelimumab"   # shown in the treatment table when col_drug is NULL
 
 baseline_label      <- "pre"                 # value of col_time for before treatment; an experiment without its own timepoint uses it
-responder_labels    <- c("PR", "mPR")        # ASSUMPTION: check how the dataset's paper defines these
+responder_labels    <- c("R")                # ASSUMPTION: check how the dataset's paper defines these
 nonresponder_labels <- c("NR")               # patients with any other label are left out and written in the log
 
 

@@ -23,7 +23,7 @@ source("../markers/00_EDIT_paper_info.R")
 # 1. Data: loaded once per R session (it loads again if data_path changes)
 if (!exists("obj") || !exists("obj_file") || obj_file != data_path) {
   obj <- readRDS(data_path)
-  obj_file <- data_path
+  obj_file <- data_patho
 }
 meta <- obj@meta.data
 need <- c(col_patient, col_time, col_outcome, col_celltype)

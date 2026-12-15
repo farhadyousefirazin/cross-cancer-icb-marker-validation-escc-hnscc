@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE286827","ji2024_cd8_down","CD8 genes lower in pCR, before treatment","Ji 2024, Genome Med. Single-cell profiling of response to neoadjuvant chemo-immunotherapy in surgically resectable esophageal squamous cell carcinoma","CD8","pre","lower",7,7,7,21,0.591836734693878,0.326530612244898,0.836904761904761,"Inconclusive"

@@ -1,0 +1,4 @@
+"marker_group","time_point","direction","result","AUC","CI_low","CI_high","responders","non_responders","cell_type","genes_used","how_to_read","experiment","dataset"
+"CD8 Tex-SPRY1 genes, higher in CR (before treatment)","pre","higher","Inconclusive",0.55,0.26,0.81,11,7,"CD8","29 of 30","prediction (baseline samples)","liu2023_cd8_tex_spry1","GSE232240"
+"Macro-MMP9 (M1-like) macrophage genes, higher in CR (before treatment)","pre","higher","Inconclusive",0.86,0.43,1,7,2,"Macrophage","30 of 30","prediction (baseline samples)","liu2023_macro_mmp9","GSE232240"
+"Bfoc-NEIL1 follicular B cell genes, higher in CR (after treatment)","post","higher","Inconclusive",0.62,0,1,8,3,"B-cell","29 of 30","association only (not baseline samples)","liu2023_bfoc_neil1","GSE232240"

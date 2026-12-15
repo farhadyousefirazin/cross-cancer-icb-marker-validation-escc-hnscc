@@ -1,0 +1,169 @@
+---
+title: "04_explore_GSE232240"
+output: html_document
+---
+
+Explores the download of GSE232240 (van der Leun 2023, HNSCC, IMCISION trial: nivolumab with or without ipilimumab; only sorted CD45+ immune cells). Run the chunks one by one, from the top; each prints its tables under it. The only thing written to disk is the unpacked folder `E:/Data/GSE232240/extracted` (the count file and the metadata file; the 18 TCR files of the tar are not unpacked). The chunk `counts` reads a big text file and takes a few minutes. In this dataset the responders are written `RE` and the non-responders `NR`.
+
+```{r setup}
+suppressPackageStartupMessages(library(Matrix))
+root     <- "E:/Data/GSE232240"
+tar_file <- file.path(root, "GSE232240_RAW.tar")
+out_dir  <- file.path(root, "extracted")
+f_count  <- "GSM7324294_Count_data_IMCISION.txt.gz"
+f_meta   <- "GSM7324295_Meta_data_IMCISION.txt.gz"
+
+# What is inside the tar (nothing is unpacked here)
+untar(tar_file, list = TRUE)
+```
+
+```{r unpack}
+# Unpacks only the two files used here
+dir.create(out_dir, showWarnings = FALSE)
+untar(tar_file, files = c(f_count, f_meta), exdir = out_dir, tar = "internal")
+file.info(file.path(out_dir, c(f_count, f_meta)))[, "size", drop = FALSE]
+```
+
+## Metadata
+
+```{r meta}
+m <- read.delim(gzfile(file.path(out_dir, f_meta)), stringsAsFactors = FALSE)
+rownames(m) <- m$cell_id
+cat("METADATA: ", nrow(m), " cells, ", ncol(m), " columns, ", length(unique(m$patient)), " patients\n", sep = "")
+cat("Columns: ", paste(colnames(m), collapse = ", "), "\n", sep = "")
+cat("Duplicated cell ids (0 = none): ", sum(duplicated(m$cell_id)), "\n", sep = "")
+cat("\nMissing values per column (NA or empty):\n")
+print(colSums(is.na(m) | (!is.na(m) & m == "")))
+
+cat("\nCells per cell_type and time point:\n")
+print(addmargins(table(cell_type = m$cell_type, time = m$timepoint, useNA = "ifany")))
+
+cat("\nFine groups (column mc_group) inside each cell_type:\n")
+print(table(mc_group = m$mc_group, cell_type = m$cell_type))
+
+pt <- unique(m[, c("patient", "timepoint", "response")])
+cat("\nSamples (patient x time point) by time point and response (RE = responder, NR = non-responder):\n")
+print(table(Time = pt$timepoint, Response = pt$response))
+
+pr <- unique(m[, c("patient", "response")])
+cat("\nPatients by response:\n"); print(table(pr$response))
+cat("Patients with more than one response label (0 = none): ", sum(table(pr$patient) > 1), "\n", sep = "")
+cat("Patients with both time points: ", sum(table(pt$patient) == 2), " of ", length(unique(pt$patient)), "\n", sep = "")
+
+cat("\nCells per patient and time point:\n")
+print(table(Patient = m$patient, Time = m$timepoint))
+```
+
+```{r usable}
+# Patients that have at least min_cells cells of a cell type at a time point (the ones usable for an AUC)
+min_cells <- 20
+n <- as.data.frame(table(Label = m$cell_type, Patient = m$patient, Time = m$timepoint), stringsAsFactors = FALSE)
+n <- n[n$Freq >= min_cells, ]
+n$Response <- m$response[match(n$Patient, m$patient)]
+for (tp in c("pre", "post")) {
+  k <- n[n$Time == tp, ]
+  cat("\nPatients with at least ", min_cells, " cells of the cell type, ", tp, " (rows = cell_type):\n", sep = "")
+  print(table(Label = k$Label, Response = k$Response))
+}
+```
+
+## Counts
+
+```{r counts}
+# The count file is a dense text table: genes in rows, cells in columns, and a header line with only the cell names.
+# It is read line by line and kept as a sparse matrix, so it does not fill the memory.
+read_dense_text <- function(f, block = 500) {
+  con <- gzfile(f, "rt"); on.exit(close(con))
+  cells <- strsplit(readLines(con, n = 1), "\t", fixed = TRUE)[[1]]
+  genes <- character(0); I <- list(); J <- list(); X <- list(); r <- 0L
+  repeat {
+    ln <- readLines(con, n = block)
+    if (length(ln) == 0) break
+    for (l in ln) {
+      p <- strsplit(l, "\t", fixed = TRUE)[[1]]
+      if (length(p) - 1L != length(cells)) stop("Row ", r + 1L, " has ", length(p) - 1L, " values for ", length(cells), " cells")
+      v <- as.numeric(p[-1])
+      if (anyNA(v)) stop("Row ", r + 1L, " has a value that is not a number")
+      nz <- which(v != 0)
+      r <- r + 1L
+      genes[r] <- p[1]
+      I[[r]] <- rep.int(r, length(nz)); J[[r]] <- nz; X[[r]] <- v[nz]
+    }
+    cat("rows read:", r, "\n")
+  }
+  sparseMatrix(i = unlist(I), j = unlist(J), x = unlist(X), dims = c(r, length(cells)), dimnames = list(genes, cells))
+}
+
+t0 <- Sys.time()
+counts <- read_dense_text(file.path(out_dir, f_count))
+cat("Read in ", round(as.numeric(difftime(Sys.time(), t0, units = "mins")), 1), " minutes\n", sep = "")
+
+cat("Genes x cells: ", nrow(counts), " x ", ncol(counts), "\n", sep = "")
+cat("Duplicated gene names (0 = none): ", sum(duplicated(rownames(counts))), "\n", sep = "")
+cat("Cell names match the metadata: ", all(colnames(counts) %in% rownames(m)),
+    " | same order: ", identical(colnames(counts), rownames(m)), "\n", sep = "")
+cat("Whole numbers (raw counts): ", all(counts@x == round(counts@x)),
+    " | highest count: ", max(counts@x), " | negative values: ", any(counts@x < 0), "\n", sep = "")
+
+n_count <- Matrix::colSums(counts)
+n_feat  <- diff(counts@p)
+mt      <- grepl("^MT-", rownames(counts))
+pct_mt  <- 100 * Matrix::colSums(counts[mt, , drop = FALSE]) / n_count
+cat("\nMitochondrial genes (MT-) in the matrix: ", sum(mt), "\n", sep = "")
+cat("\nQuality per cell:\n")
+print(summary(data.frame(nCount = n_count, nFeature = n_feat, percent_mt = pct_mt)))
+
+top <- sort(Matrix::rowSums(counts), decreasing = TRUE)[1:10]
+cat("\nTop 10 genes (% of all counts):\n")
+print(round(100 * top / sum(n_count), 2))
+```
+
+## Do the marker genes exist in this matrix?
+
+```{r genes}
+# Reads the marker groups of the six finished papers (../markers/papers_done) without running any test,
+# and counts how many of their genes are rows of the count matrix above (run the chunk `counts` first).
+collect <- function(paper) {
+  env <- new.env()
+  env$experiments <- list(); env$baseline_label <- "pre"; env$paper_name <- paper; env$paper_link <- ""
+  env$add_experiment <- function(id, group, cell_type, direction, genes, notes = "", timepoint = "pre", paper = "", link = "") {
+    env$experiments[[length(env$experiments) + 1]] <- list(id = id, cell_type = paste(cell_type, collapse = "+"),
+                                                           timepoint = paste(timepoint, collapse = "+"),
+                                                           direction = direction, genes = genes)
+  }
+  sys.source(file.path("../markers/papers_done", paste0(paper, ".R")), envir = env)
+  env$experiments
+}
+papers <- c("ji2024", "liu2023", "shen2026", "yang2024", "zhang2024", "zhao2026")
+ex   <- unlist(lapply(papers, collect), recursive = FALSE)
+have <- rownames(counts)
+cvg <- do.call(rbind, lapply(ex, function(e) {
+  g <- unique(sub("[+-]$", "", e$genes))      # a + or - after a gene only sets its sign in the score
+  data.frame(id = e$id, time = e$timepoint, cell_type = e$cell_type, genes = length(g), in_matrix = sum(g %in% have),
+             missing = paste(setdiff(g, have), collapse = " "), stringsAsFactors = FALSE)
+}))
+cvg$pct_in_matrix <- round(100 * cvg$in_matrix / cvg$genes)
+print(cvg[, c("id", "time", "cell_type", "genes", "in_matrix", "pct_in_matrix")], row.names = FALSE)
+
+cat("\nGenes missing from the matrix:\n")
+print(cvg[cvg$in_matrix < cvg$genes, c("id", "missing")], row.names = FALSE)
+
+cat("\nCell type names used by the marker groups (number of groups):\n")
+print(table(cvg$cell_type))
+cat("\nCell type labels of this dataset (column cell_type):\n")
+print(sort(unique(m$cell_type)))
+```
+```{r}
+source("../markers/build_object_GSE232240.R")
+```
+
+```{r}
+q <- data.frame(patient = m$patient, time = m$timepoint, cell_type = m$cell_type,
+                pct_mt = pct_mt, nFeature = n_feat, nCount = n_count)
+hi <- q$pct_mt > 20
+cat("Cells with percent_mt above 10 / 15 / 20 / 30:", sum(q$pct_mt > 10), sum(q$pct_mt > 15), sum(hi), sum(q$pct_mt > 30), "of", nrow(q), "\n")
+cat("\nAbove 20, by cell_type:\n");        print(table(q$cell_type[hi]))
+cat("\nAbove 20, by patient and time:\n"); print(table(q$patient[hi], q$time[hi]))
+cat("\nFewer than 500 genes:", sum(q$nFeature < 500), "| more than 5000 genes (possible doublets):", sum(q$nFeature > 5000), "\n")
+```
+

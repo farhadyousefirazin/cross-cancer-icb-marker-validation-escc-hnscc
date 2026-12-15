@@ -1,0 +1,6 @@
+"marker_group","time_point","direction","result","AUC","CI_low","CI_high","responders","non_responders","cell_type","genes_used","how_to_read","experiment","dataset"
+"CD8 genes higher in pCR, before treatment","pre","higher","Inconclusive",0.56,0.29,0.82,11,7,"CD8","6 of 6","prediction (baseline samples)","ji2024_cd8_up","GSE232240"
+"CD8 genes lower in pCR, before treatment","pre","lower","Inconclusive",0.6,0.31,0.84,11,7,"CD8","7 of 7","prediction (baseline samples)","ji2024_cd8_down","GSE232240"
+"NK genes higher in pCR, before treatment","pre","higher","Inconclusive",0.71,0.37,0.97,7,5,"NK-cell","5 of 5","prediction (baseline samples)","ji2024_nk_up","GSE232240"
+"NK genes lower in pCR, before treatment","pre","lower","Inconclusive",0.46,0.14,0.83,7,5,"NK-cell","2 of 2","prediction (baseline samples)","ji2024_nk_down","GSE232240"
+"Treg genes lower in pCR, before treatment","pre","lower","Inconclusive",0.35,0.07,0.67,9,6,"Treg","33 of 33","prediction (baseline samples)","ji2024_treg_down","GSE232240"

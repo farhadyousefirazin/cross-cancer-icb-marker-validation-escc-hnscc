@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE232240","zhao2026_cytotoxicity_post","Cytotoxicity, after treatment","Zhao 2026, Nat Commun. CX3CR1+ CD8+ cytotoxic T cells drive tumor killing in esophageal squamous cell carcinoma during neoadjuvant therapy","CD8","post","higher",16,16,9,6,0.425925925925926,0.0555555555555556,0.777777777777778,"Inconclusive"

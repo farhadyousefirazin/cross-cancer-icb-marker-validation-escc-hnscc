@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE232240","shen2026_lam_post","Lipid-associated macrophage genes, higher in NMPR (after treatment)","Shen 2026, Adv Sci. PRDM1+ Malignant Cells Mediate an Immunosuppressive Landscape and Resistance to Neoadjuvant Chemoradiotherapy and Immunotherapy in Esophageal Squamous Cell Carcinoma","Macrophage","post","lower",5,5,7,2,0.428571428571429,0.142857142857143,0.714285714285714,"Inconclusive"

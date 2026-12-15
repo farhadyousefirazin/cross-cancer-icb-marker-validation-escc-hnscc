@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE232240","ji2024_treg_down","Treg genes lower in pCR, before treatment","Ji 2024, Genome Med. Single-cell profiling of response to neoadjuvant chemo-immunotherapy in surgically resectable esophageal squamous cell carcinoma","Treg","pre","lower",33,33,9,6,0.351851851851852,0.0740740740740741,0.666666666666667,"Inconclusive"

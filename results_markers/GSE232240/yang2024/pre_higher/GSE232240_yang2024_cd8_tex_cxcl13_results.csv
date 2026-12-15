@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE232240","yang2024_cd8_tex_cxcl13","CD8 Tex-CXCL13 (before treatment)","Yang 2024, Nat Commun. Single-cell sequencing reveals immune features of treatment response to neoadjuvant immunochemotherapy in esophageal squamous cell carcinoma","CD8","pre","higher",30,30,11,7,0.662337662337662,0.376623376623377,0.896103896103896,"Inconclusive"

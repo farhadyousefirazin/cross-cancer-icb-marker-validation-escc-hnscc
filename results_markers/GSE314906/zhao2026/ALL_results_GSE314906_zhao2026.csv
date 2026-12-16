@@ -1,0 +1,8 @@
+"marker_group","time_point","direction","result","AUC","CI_low","CI_high","responders","non_responders","cell_type","genes_used","how_to_read","experiment","dataset"
+"Cytotoxicity, after treatment","post","higher","Inconclusive",0.32,0.14,0.52,19,13,"CD8","16 of 16","association only (not baseline samples)","zhao2026_cytotoxicity_post","GSE314906"
+"Exhaustion, after treatment","post","lower","Works",0.84,0.68,0.95,19,13,"CD8","8 of 8","association only (not baseline samples)","zhao2026_exhaustion_post","GSE314906"
+"Gp1 program","pre","higher","Inconclusive",0.53,0.33,0.72,22,16,"Cancer cell","5 of 5","prediction (baseline samples)","zhao2026_gp1","GSE314906"
+"Gp2 program","pre","lower","Inconclusive",0.54,0.36,0.73,22,16,"Cancer cell","6 of 6","prediction (baseline samples)","zhao2026_gp2","GSE314906"
+"Gp1-Gp2 balance","pre","higher","Inconclusive",0.62,0.43,0.79,22,16,"Cancer cell","4 of 4","prediction (baseline samples)","zhao2026_gp1_gp2_balance","GSE314906"
+"Gp2 program, after treatment","post","lower","Inconclusive",0.54,0.31,0.78,13,12,"Cancer cell","6 of 6","association only (not baseline samples)","zhao2026_gp2_post","GSE314906"
+"Gp1-Gp2 balance, after treatment","post","higher","Reversed",0.28,0.09,0.49,13,12,"Cancer cell","4 of 4","association only (not baseline samples)","zhao2026_gp1_gp2_balance_post","GSE314906"

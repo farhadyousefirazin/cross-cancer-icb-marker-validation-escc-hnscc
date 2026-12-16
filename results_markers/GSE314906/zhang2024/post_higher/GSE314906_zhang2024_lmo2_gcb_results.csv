@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE314906","zhang2024_lmo2_gcb","LMO2+ germinal center B cell signature, higher in responders (after treatment)","Zhang 2024, EBioMedicine. Genomic profiling and associated B cell lineages delineate the efficacy of neoadjuvant anti-PD-1-based therapy in oesophageal squamous cell carcinoma","B-cell","post","higher",16,16,16,13,0.567307692307692,0.346153846153846,0.774038461538462,"Inconclusive"

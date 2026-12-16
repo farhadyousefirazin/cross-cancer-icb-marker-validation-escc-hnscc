@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE314906","ji2024_cancer_regulons","Cancer cell regulon TFs, before treatment","Ji 2024, Genome Med. Single-cell profiling of response to neoadjuvant chemo-immunotherapy in surgically resectable esophageal squamous cell carcinoma","Cancer cell","pre","higher",5,5,22,16,0.633522727272727,0.431747159090909,0.821022727272727,"Inconclusive"

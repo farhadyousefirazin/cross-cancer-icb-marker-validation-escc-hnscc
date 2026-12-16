@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE314906","liu2023_macro_mmp9","Macro-MMP9 (M1-like) macrophage genes, higher in CR (before treatment)","Liu 2023, Cancer Cell. Progenitor-like exhausted SPRY1+CD8+ T cells potentiate responsiveness to neoadjuvant PD-1 blockade in esophageal squamous cell carcinoma","Macrophage","pre","higher",30,30,22,16,0.647727272727273,0.462997159090909,0.818252840909091,"Inconclusive"

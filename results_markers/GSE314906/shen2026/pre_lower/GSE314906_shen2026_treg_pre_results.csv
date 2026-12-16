@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE314906","shen2026_treg_pre","Treg genes, higher in NMPR (before treatment)","Shen 2026, Adv Sci. PRDM1+ Malignant Cells Mediate an Immunosuppressive Landscape and Resistance to Neoadjuvant Chemoradiotherapy and Immunotherapy in Esophageal Squamous Cell Carcinoma","Treg","pre","lower",5,5,22,16,0.426136363636364,0.244247159090909,0.619318181818182,"Inconclusive"

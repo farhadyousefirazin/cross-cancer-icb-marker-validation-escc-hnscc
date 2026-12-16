@@ -1,0 +1,322 @@
+---
+title: "07_run_GSE314906"
+output: html_document
+---
+
+Tests the marker groups of every finished paper on GSE314906 (Zhao 2026, ESCC, neoadjuvant PD-1 antibody plus chemotherapy; 750,132 cells in the .h5ad file). Tables, plots and Word reports of a paper are saved in `../results_markers/GSE314906/<paper>/`.
+
+The cells that are used (368,015) would be one R object of about 10 GB, and building it would need about 20 GB of free RAM (an estimate). So the notebook builds one smaller object for each cell type, and R holds only one of them at a time. Every marker group uses one cell type, so each group is scored on exactly the same cells as with one big object.
+
+Steps, in this order:
+
+1. PART 1 of `../markers/00_EDIT_paper_info.R` is already set to this dataset (it is the block of the chunk `part1`, shown here for reference). Nothing to do. The chunk `load_data` stops if PART 1 is set for another dataset; then paste the block of `part1` into PART 1 again.
+2. Run the chunk `build_object` once. It reads the .h5ad file in 4 passes (the biggest cell types first) and saves 7 files, one per cell type, in `E:/Data/GSE314906/built/`. Together they are about 10 GB on disk; R needs about 7 GB of free RAM at most during a pass, and about as much while a paper runs on the largest object (CD8, 122,890 cells), because the group's time point is copied and normalized; both are estimates. A pass that is done is not repeated if the chunk is run again.
+3. Run the chunk `load_data`, then the chunk of any paper, in any order. A paper chunk reads its paper from `../markers/papers_done/<paper>.R` (the paper in `00_EDIT_paper_info.R` is not used), loads the cell types that the paper's groups need one after the other, and runs their groups. The paper's results table is complete after its last cell type.
+
+Choices made here (the paper is Zhao 2026, which made this dataset):
+
+- Response: Mandard tumor regression grade 1-2 = responder (R), 3-5 = non-responder (NR), as in Zhao 2026. This gives 25 R and 16 NR, the same numbers as the paper. The 11 patients without a grade are not used. The label of the authors' column `group` (R, NR, Out) is kept in the object as `group_authors` and is not used.
+- Time points: Baseline = pre, Treat = post (after treatment).
+- Cell types: the names of the marker groups are made from the authors' finer column `subtype`: CD8 (the 10 CD8_ groups), Treg (2), NK-cell (2), B-cell (B_CD83, B_DUSP4, B_HLA-DRA, B_RGS13), Macrophage (Mp_C1QA), Fibroblast (all Fibro_ groups except the ones called Mix or Mito). Cancer cell = the 7 Epi_M_ groups (our assumption: M means malignant. Zhao 2026 reports 7 high-CNV tumor clusters among its 11 epithelial clusters and does not name them; the dataset has 7 Epi_M_, 2 Epi_A_ and 2 Epi_N_ groups, so the match is by count only). All other subtypes are not kept.
+- In the log of a group, "Before: N patients had ... samples" counts the patients who have at least one cell of that cell type, because each object holds one cell type. The patients used for the AUC are the same as with one big object.
+
+The 7 groups of Zhao 2026 were found in this dataset. Their results only check that the code works; they are not a validation. Keep them apart from the other 22 groups in every table: the file `ALL_results_GSE314906.csv` holds all papers, so remove the rows of `zhao2026` before pooling anything.
+
+```{r part1, eval=FALSE}
+# PART 1 - DATASET: the data the markers are tested on ----
+dataset_name <- "GSE314906"                  # used in file names and report titles
+data_path    <- "E:/Data/GSE314906/built"    # folder with one Seurat object per cell type (made by 07_run_GSE314906.Rmd); use / and not backslash
+
+col_patient  <- "Patient"                    # names of the metadata columns in the Seurat object
+col_time     <- "timepoint"                  # holds pre / post (Baseline / Treat)
+col_outcome  <- "outcome"                    # R / NR from the Mandard grade
+col_celltype <- "Refined_Celltype"
+col_drug     <- "Regimen"                    # metadata column with each patient's drug; NULL = none
+drug_default <- "PD-1 antibody plus chemotherapy"   # shown in the treatment table when col_drug is NULL
+
+baseline_label      <- "pre"                 # value of col_time for before treatment; an experiment without its own timepoint uses it
+responder_labels    <- c("R")                # Mandard grade 1-2 (Zhao 2026)
+nonresponder_labels <- c("NR")               # Mandard grade 3-5; patients with any other label are left out and written in the log
+```
+
+## Build the objects (once)
+
+```{r build_object}
+library(Matrix)
+library(Seurat)
+
+root        <- "E:/Data/GSE314906"
+f_obs       <- file.path(root, "GSE314906_whole_obs.csv.gz")
+f_h5        <- file.path(root, "GSE314906_whole.h5ad")
+built_dir   <- file.path(root, "built")          # the same folder as data_path in PART 1
+block_cells <- 20000                             # cells read from the .h5ad at a time
+
+# The cell types, and the file of each. passes = the cell types that are read together in one pass over the .h5ad file
+types     <- c("CD8", "Treg", "NK-cell", "B-cell", "Macrophage", "Fibroblast", "Cancer cell")
+type_file <- function(type) file.path(built_dir, paste0("GSE314906_", gsub(" ", "_", type), ".rds"))
+passes    <- list("CD8", "Fibroblast", c("Cancer cell", "Treg", "B-cell"), c("Macrophage", "NK-cell"))
+stopifnot(setequal(unlist(passes), types))
+
+build_objects <- function() {
+  if (!requireNamespace("rhdf5", quietly = TRUE)) stop("Package rhdf5 is not installed: BiocManager::install('rhdf5')")
+  t0   <- Sys.time()
+  mins <- function() round(as.numeric(difftime(Sys.time(), t0, units = "mins")), 1)
+
+  # 1. The cell table (one row per cell, in the same order as the .h5ad file)
+  cat("1. Reading the cell table...\n")
+  m <- tryCatch(as.data.frame(data.table::fread(f_obs)),
+                error = function(e) read.csv(gzfile(f_obs), stringsAsFactors = FALSE, check.names = FALSE))
+  colnames(m)[1] <- "cell_id"
+  for (v in c("treatment", "prognosis", "group")) m[[v]][which(m[[v]] == "")] <- NA
+  stopifnot(!anyDuplicated(m$cell_id), all(m$sample_type %in% c("Baseline", "Treat")))
+  cat("   ", nrow(m), " cells, ", length(unique(m$patient)), " patients (", mins(), " min)\n", sep = "")
+
+  # 2. Response of each patient: Mandard grade 1-2 = R, 3-5 = NR (Zhao 2026); no grade, or no PD-1 treatment label = not used
+  per_patient <- function(x, f) sapply(split(x, m$patient), f)
+  n_grade <- per_patient(m$mandard_score, function(x) length(unique(x[!is.na(x)])))
+  if (any(n_grade > 1)) stop("A patient has more than one Mandard grade: ", paste(names(n_grade)[n_grade > 1], collapse = ", "))
+  grade    <- per_patient(m$mandard_score, function(x) if (all(is.na(x))) NA_real_ else x[!is.na(x)][1])
+  has_drug <- per_patient(m$treatment, function(x) any(!is.na(x)))
+  outcome  <- ifelse(is.na(grade), NA_character_, ifelse(grade <= 2, "R", "NR"))
+  names(outcome) <- names(grade)
+  outcome[!has_drug[names(outcome)]] <- NA
+  cat("2. Patients with a response: ", sum(!is.na(outcome)), " (", sum(outcome == "R", na.rm = TRUE), " R, ",
+      sum(outcome == "NR", na.rm = TRUE), " NR); not used: ", sum(is.na(outcome)), "\n", sep = "")
+  m$outcome   <- unname(outcome[m$patient])
+  m$timepoint <- ifelse(m$sample_type == "Baseline", "pre", "post")   # Baseline = before treatment, Treat = after treatment
+
+  # 3. Cell type names of the marker groups, made from the authors' column subtype
+  subs  <- unique(m$subtype)
+  fibro <- setdiff(grep("^Fibro_", subs, value = TRUE), grep("Mix|Mito", subs, value = TRUE))
+  map <- list(
+    "CD8"         = c("CD8_ANXA1", "CD8_CCL5", "CD8_CD74", "CD8_CX3CR1", "CD8_CXCL13", "CD8_FOS", "CD8_GZMK", "CD8_IFIT1", "CD8_KLRB1", "CD8_TYMS"),
+    "Treg"        = c("Treg_LTB", "Treg_TNFRSF4"),
+    "NK-cell"     = c("NK", "NK_CX3CR1"),
+    "B-cell"      = c("B_CD83", "B_DUSP4", "B_HLA-DRA", "B_RGS13"),
+    "Macrophage"  = "Mp_C1QA",
+    "Fibroblast"  = fibro,
+    "Cancer cell" = grep("^Epi_M_", subs, value = TRUE))
+  stopifnot(setequal(names(map), types))
+  lost <- setdiff(unlist(map), subs)
+  if (length(lost) > 0) stop("These subtypes are not in the cell table: ", paste(lost, collapse = ", "))
+  m$Refined_Celltype <- NA_character_
+  for (nm in names(map)) m$Refined_Celltype[m$subtype %in% map[[nm]]] <- nm
+  cat("3. Cell types made from subtype:\n")
+  for (nm in names(map)) cat("   ", nm, ": ", paste(map[[nm]], collapse = " "), "\n", sep = "")
+
+  # 4. Cells kept: a cell type of the list, in a patient with a response
+  sel <- !is.na(m$Refined_Celltype) & !is.na(m$outcome)
+  cat("4. Cells kept: ", format(sum(sel), big.mark = ","), " of ", format(nrow(m), big.mark = ","), "\n", sep = "")
+
+  # 5. The .h5ad file: raw counts are in raw/X (X holds the log-normalized values)
+  read_index <- function(grp) {
+    a  <- tryCatch(rhdf5::h5readAttributes(f_h5, grp), error = function(e) list())
+    nm <- if (!is.null(a[["_index"]])) as.character(a[["_index"]]) else "_index"
+    as.character(rhdf5::h5read(f_h5, paste0(grp, "/", nm)))
+  }
+  cells <- read_index("obs")
+  if (!identical(cells, m$cell_id)) stop("The cell names of the .h5ad file and of the cell table are not the same, in the same order.")
+  genes <- read_index("raw/var")
+  if (anyDuplicated(genes)) stop("Duplicated gene names in raw/var.")
+  at  <- rhdf5::h5readAttributes(f_h5, "raw/X")      # newer files: encoding-type and shape; older files: h5sparse_format and h5sparse_shape
+  fmt <- if (!is.null(at[["encoding-type"]])) as.character(at[["encoding-type"]]) else if (!is.null(at[["h5sparse_format"]])) paste0(as.character(at[["h5sparse_format"]]), "_matrix") else NA_character_
+  shp <- if (!is.null(at[["shape"]])) as.numeric(at[["shape"]]) else if (!is.null(at[["h5sparse_shape"]])) as.numeric(at[["h5sparse_shape"]]) else NULL
+  if (!is.na(fmt) && fmt != "csr_matrix") stop("raw/X is stored as ", fmt, ", not as a csr matrix (cells x genes).")
+  if (!is.null(shp) && (length(shp) != 2 || any(shp != c(nrow(m), length(genes))))) stop("The size of raw/X (", paste(shp, collapse = " x "), ") is not cells x genes of the cell table.")
+  if (is.na(fmt) || is.null(shp)) cat("   NOTE: raw/X has no attribute for its format or size; the checks of the next lines are used instead.\n")
+  ip <- as.numeric(rhdf5::h5read(f_h5, "raw/X/indptr", bit64conversion = "double"))
+  if (length(ip) != nrow(m) + 1 || ip[1] != 0) stop("raw/X/indptr does not fit the number of cells.")
+  nn_all <- diff(ip)                                     # non-zero values of each cell
+  cat("5. ", length(genes), " genes; non-zero values of the kept cells: ", format(sum(nn_all[sel]), big.mark = ","), " (about ",
+      round(sum(nn_all[sel]) * 12 / 1e9, 1), " GB in R in all)\n", sep = "")
+
+  # The metadata of the objects, with the names that the pipeline uses
+  md_all <- data.frame(Patient = m$patient, timepoint = m$timepoint, outcome = m$outcome, Refined_Celltype = m$Refined_Celltype,
+                       Regimen = m$treatment, sample = m$sample, sample_type = m$sample_type, subtype = m$subtype,
+                       cell_type_authors = m$cell_type_correct, prognosis = m$prognosis, group_authors = m$group,
+                       mandard_score = m$mandard_score, tumor_cell_remain = m$tumor_cell_remain,
+                       nCount_authors = m$total_counts, nFeature_authors = m$n_genes_by_counts, percent.mt = m$pct_counts_mt,
+                       row.names = m$cell_id, stringsAsFactors = FALSE)
+
+  # Reads the cells of `sel_p` from the .h5ad file, block by block, into one genes x cells sparse matrix. The matrix of the file is
+  # cells x genes, row by row (csr), which is the same as a genes x cells matrix column by column (dgCMatrix): the three arrays are
+  # copied as they are, nothing is converted.
+  read_counts <- function(sel_p) {
+    nnz_p <- sum(nn_all[sel_p]); n_p <- sum(sel_p)
+    if (nnz_p >= 2^31 - 1) stop("Too many non-zero values for one R sparse matrix: ", nnz_p)
+    xs <- numeric(nnz_p); ii <- integer(nnz_p); ps <- integer(n_p + 1L)
+    pos <- 0; col <- 0L; n_sorted <- 0L
+    for (s in seq(1L, nrow(m), by = block_cells)) {
+      e    <- min(s + block_cells - 1L, nrow(m))
+      keep <- sel_p[s:e]
+      if (any(keep)) {
+        nn <- nn_all[s:e]
+        n  <- ip[e + 1] - ip[s]                          # non-zero values of the whole block
+        nk <- nn[keep]
+        if (n > 0) {
+          kk <- rep(keep, times = nn)
+          x  <- as.numeric(rhdf5::h5read(f_h5, "raw/X/data",    start = ip[s] + 1, count = n))[kk]
+          ix <- as.integer(rhdf5::h5read(f_h5, "raw/X/indices", start = ip[s] + 1, count = n))[kk]
+          if (length(x) > 0) {
+            if (any(x != round(x)) || any(x < 0)) stop("raw/X holds values that are not whole numbers of 0 or more (block from cell ", s, ").")
+            if (min(ix) < 0 || max(ix) >= length(genes)) stop("A gene index is outside the gene list (block from cell ", s, ").")
+            # A dgCMatrix needs the gene indices of a cell in increasing order. Usually they are; if not, this block is sorted.
+            bnd <- cumsum(nk)[-length(nk)]
+            bnd <- bnd[bnd >= 1 & bnd < length(x)]
+            dd  <- diff(ix); dd[bnd] <- 1                # the step from one cell to the next does not count
+            if (any(dd <= 0)) {
+              sm <- Matrix::sparseMatrix(i = ix + 1L, j = rep.int(seq_along(nk), nk), x = x, dims = c(length(genes), length(nk)))
+              if (length(sm@x) != length(x)) stop("A cell has the same gene twice in raw/X (block from cell ", s, ").")
+              ix <- sm@i; x <- sm@x; n_sorted <- n_sorted + 1L
+              rm(sm)
+            }
+            r <- (pos + 1):(pos + length(x))
+            xs[r] <- x; ii[r] <- ix
+            pos <- pos + length(x)
+          }
+          rm(kk, x, ix)
+        }
+        ps[col + seq_along(nk) + 1L] <- as.integer(pos - sum(nk) + cumsum(nk))
+        col <- col + length(nk)
+      }
+      if (((s - 1L) %/% block_cells) %% 5 == 0 || e == nrow(m)) {
+        cat("   cells read: ", format(e, big.mark = ",", scientific = FALSE), " of ", format(nrow(m), big.mark = ",", scientific = FALSE), " (", mins(), " min)\n", sep = "")
+      }
+    }
+    if (pos != nnz_p || col != n_p) stop("Internal check failed: the number of values read is not the number expected.")
+    if (n_sorted > 0) cat("   NOTE: in ", n_sorted, " block(s) the gene indices of some cells were not in increasing order; they were sorted.\n", sep = "")
+    new("dgCMatrix", i = ii, p = ps, x = xs, Dim = c(length(genes), n_p), Dimnames = list(genes, cells[sel_p]))
+  }
+
+  # 6. One pass over the .h5ad file for each group of cell types; one Seurat object file for each cell type
+  dir.create(built_dir, showWarnings = FALSE, recursive = TRUE)
+  for (k in seq_along(passes)) {
+    tp <- passes[[k]]
+    if (all(file.exists(vapply(tp, type_file, "")))) {
+      cat("6.", k, " Pass ", k, " of ", length(passes), " (", paste(tp, collapse = ", "), "): the files exist already, skipped\n", sep = "")
+      next
+    }
+    cat("6.", k, " Pass ", k, " of ", length(passes), ": ", paste(tp, collapse = ", "), "\n", sep = "")
+    sel_p  <- sel & m$Refined_Celltype %in% tp
+    counts <- read_counts(sel_p)
+    ct_p   <- m$Refined_Celltype[sel_p]
+    for (type in tp) {
+      cnt <- if (length(tp) == 1) counts else counts[, ct_p == type]
+      md  <- md_all[colnames(cnt), , drop = FALSE]
+      obj <- CreateSeuratObject(counts = cnt, meta.data = md, project = "GSE314906", min.cells = 0, min.features = 0)
+      rm(cnt); invisible(gc())
+      if (any(grepl("_", rownames(counts), fixed = TRUE)) && type == tp[1]) cat("   NOTE: Seurat changes an underscore in a gene name to a dash\n")
+      pt <- unique(md[, c("Patient", "timepoint", "outcome")])
+      cat("   ", type, ": ", format(ncol(obj), big.mark = ","), " cells; patients per timepoint and outcome:\n", sep = "")
+      print(table(timepoint = pt$timepoint, outcome = pt$outcome))
+      saveRDS(obj, type_file(type), compress = FALSE)    # not compressed: much faster to write and to read; the file is about as large as the object in memory
+      cat("   saved ", type_file(type), " (", round(file.size(type_file(type)) / 1024^3, 1), " GB, ", mins(), " min in all)\n", sep = "")
+      rm(obj, md); invisible(gc())
+    }
+    rm(counts); invisible(gc())
+  }
+  cat("Done: ", length(types), " files in ", built_dir, " (", mins(), " min)\n", sep = "")
+  invisible(NULL)
+}
+
+if (all(file.exists(vapply(types, type_file, "")))) {
+  cat("The 7 files exist already, so nothing was built (", built_dir, ").\nDelete a file to build it again.\n", sep = "")
+} else {
+  build_objects()
+}
+```
+
+## Load the data
+
+```{r load_data}
+library(Seurat)
+source("../markers/00_EDIT_paper_info.R")      # only PART 1 (the dataset) is used here
+
+# The same names as in the chunk build_object (so that this chunk also runs alone, in a new R session)
+built_dir <- "E:/Data/GSE314906/built"
+types     <- c("CD8", "Treg", "NK-cell", "B-cell", "Macrophage", "Fibroblast", "Cancer cell")
+type_file <- function(type) file.path(built_dir, paste0("GSE314906_", gsub(" ", "_", type), ".rds"))
+
+if (dataset_name != "GSE314906") stop("PART 1 of markers/00_EDIT_paper_info.R is still set for ", dataset_name, ". Paste the block of the chunk part1 into it first.")
+if (sub("/+$", "", data_path) != sub("/+$", "", built_dir)) stop("data_path in PART 1 (", data_path, ") is not the folder of the built files (", built_dir, ").")
+if (!all(file.exists(vapply(types, type_file, "")))) stop("Some files of the cell types are missing in ", built_dir, ". Run the chunk build_object first.")
+
+# Loads the object of one cell type into `obj` (the pipeline reads `obj`); the one loaded before is dropped first
+load_type <- function(type) {
+  if (!type %in% types) stop("No object for the cell type '", type, "'. Cell types: ", paste(types, collapse = ", "))
+  if (exists("obj", envir = globalenv(), inherits = FALSE) && identical(get0("obj_type_loaded", envir = globalenv()), type)) return(invisible(NULL))
+  if (exists("obj", envir = globalenv(), inherits = FALSE)) rm("obj", envir = globalenv())
+  invisible(gc())
+  cat("\nLoading ", type, " (", round(file.size(type_file(type)) / 1024^3, 1), " GB)...\n", sep = "")
+  obj <<- readRDS(type_file(type))
+  obj_type_loaded <<- type
+  meta <- obj@meta.data
+  need <- c(col_patient, col_time, col_outcome, col_celltype)
+  if (!all(need %in% colnames(meta))) stop("Columns not in the object: ", paste(setdiff(need, colnames(meta)), collapse = ", "))
+  lost <- setdiff(c(responder_labels, nonresponder_labels), unique(as.character(meta[[col_outcome]])))
+  if (length(lost) > 0) stop("These labels of PART 1 are not in the column ", col_outcome, ": ", paste(lost, collapse = ", "))
+  pt <- unique(meta[, c(col_patient, col_time, col_outcome)])    # one row per patient and timepoint
+  cat(type, ": ", format(ncol(obj), big.mark = ","), " cells; patients per timepoint and outcome:\n", sep = "")
+  print(table(time = pt[[col_time]], outcome = pt[[col_outcome]]))
+  invisible(NULL)
+}
+
+# Runs the experiments of one paper: paper = the name of a file in ../markers/papers_done (without .R).
+# Each group is run on the object of its own cell type, so only one cell type is in memory at a time.
+run_paper <- function(paper) {
+  e <- new.env()
+  e$ids <- character(0); e$ctype <- list(); e$baseline_label <- baseline_label
+  e$add_experiment <- function(id, group, cell_type, direction, genes, notes = "", timepoint = NULL, paper = NULL, link = NULL) {
+    e$ids <- c(e$ids, id); e$ctype[[id]] <- cell_type
+  }
+  sys.source(file.path("../markers/papers_done", paste0(paper, ".R")), envir = e)   # only to read the ids and cell types
+  ty <- vapply(e$ids, function(i) { t <- intersect(e$ctype[[i]], types); if (length(t) == 1) t else NA_character_ }, "")
+  if (anyNA(ty)) stop("No cell type object for: ", paste(e$ids[is.na(ty)], collapse = ", "))
+  paper_file <<- paper                         # read by 04_run_all.R
+  on.exit({ paper_file <<- NULL; run_only <<- NULL })
+  for (type in unique(ty)) {
+    load_type(type)
+    run_only <<- e$ids[ty == type]             # read by 04_run_all.R: only the groups of this cell type
+    source("../markers/04_run_all.R")
+  }
+}
+
+data.frame(cell_type = types, file = basename(vapply(types, type_file, "")),
+           GB = round(file.size(vapply(types, type_file, "")) / 1024^3, 1), row.names = NULL)
+```
+
+## Ji 2024
+
+```{r ji2024}
+run_paper("ji2024")
+```
+
+## Liu 2023
+
+```{r liu2023}
+run_paper("liu2023")
+```
+
+## Shen 2026
+
+```{r shen2026}
+run_paper("shen2026")
+```
+
+## Yang 2024
+
+```{r yang2024}
+run_paper("yang2024")
+```
+
+## Zhang 2024
+
+```{r zhang2024}
+run_paper("zhang2024")
+```
+
+## Zhao 2026 (found in this dataset: a check of the code, not a validation)
+
+```{r zhao2026}
+run_paper("zhao2026")
+```

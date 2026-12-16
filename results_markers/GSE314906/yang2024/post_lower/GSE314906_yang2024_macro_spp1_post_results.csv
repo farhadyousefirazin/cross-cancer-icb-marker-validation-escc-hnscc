@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE314906","yang2024_macro_spp1_post","Macro-SPP1 (after treatment)","Yang 2024, Nat Commun. Single-cell sequencing reveals immune features of treatment response to neoadjuvant immunochemotherapy in esophageal squamous cell carcinoma","Macrophage","post","lower",30,30,17,13,0.687782805429864,0.493212669683258,0.868778280542986,"Inconclusive"

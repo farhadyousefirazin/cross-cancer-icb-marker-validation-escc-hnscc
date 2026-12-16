@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE314906","shen2026_cd8_stem_pre","Stem-like CD8 genes, higher in MPR (before treatment)","Shen 2026, Adv Sci. PRDM1+ Malignant Cells Mediate an Immunosuppressive Landscape and Resistance to Neoadjuvant Chemoradiotherapy and Immunotherapy in Esophageal Squamous Cell Carcinoma","CD8","pre","higher",8,8,22,16,0.522727272727273,0.318181818181818,0.707386363636364,"Inconclusive"

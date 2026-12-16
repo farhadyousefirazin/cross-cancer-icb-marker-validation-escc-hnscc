@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE314906","yang2024_treg_tnfrsf4_post","CD4 Treg-TNFRSF4 (after treatment)","Yang 2024, Nat Commun. Single-cell sequencing reveals immune features of treatment response to neoadjuvant immunochemotherapy in esophageal squamous cell carcinoma","Treg","post","lower",30,30,15,12,0.866666666666667,0.711111111111111,0.977777777777778,"Works"

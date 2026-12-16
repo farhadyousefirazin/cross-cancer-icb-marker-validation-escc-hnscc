@@ -1,0 +1,2 @@
+"dataset","experiment","marker","paper","cell_type","timepoint","direction","genes_present","genes_total","responders","non_responders","AUC","CI_low","CI_high","label"
+"GSE314906","zhao2026_gp1_gp2_balance_post","Gp1-Gp2 balance, after treatment","Zhao 2026, Nat Commun. CX3CR1+ CD8+ cytotoxic T cells drive tumor killing in esophageal squamous cell carcinoma during neoadjuvant therapy","Cancer cell","post","higher",4,4,13,12,0.275641025641026,0.0897435897435898,0.487179487179487,"Reversed"

@@ -1,0 +1,6 @@
+"marker_group","time_point","direction","result","AUC","CI_low","CI_high","responders","non_responders","cell_type","genes_used","how_to_read","experiment","dataset"
+"Treg genes, higher in NMPR (before treatment)","pre","lower","Inconclusive",0.43,0.24,0.62,22,16,"Treg","5 of 5","prediction (baseline samples)","shen2026_treg_pre","GSE314906"
+"Treg genes, higher in NMPR (after treatment)","post","lower","Works",0.83,0.66,0.97,15,12,"Treg","5 of 5","association only (not baseline samples)","shen2026_treg_post","GSE314906"
+"Stem-like CD8 genes, higher in MPR (before treatment)","pre","higher","Inconclusive",0.52,0.32,0.71,22,16,"CD8","8 of 8","prediction (baseline samples)","shen2026_cd8_stem_pre","GSE314906"
+"PRDM1+ malignant cell genes, higher in NMPR (after treatment)","post","lower","Inconclusive",0.53,0.29,0.76,13,12,"Cancer cell","7 of 7","association only (not baseline samples)","shen2026_prdm1_malignant_post","GSE314906"
+"Lipid-associated macrophage genes, higher in NMPR (after treatment)","post","lower","Inconclusive",0.67,0.45,0.87,17,13,"Macrophage","5 of 5","association only (not baseline samples)","shen2026_lam_post","GSE314906"

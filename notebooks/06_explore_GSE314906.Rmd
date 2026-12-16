@@ -1,0 +1,293 @@
+---
+title: "06_explore_GSE314906"
+output: html_document
+---
+
+Explores the download of GSE314906 (Zhao 2026, ESCC, 52 patients, PD-1 antibody plus chemotherapy before surgery; the paper of the `zhao2026` marker groups). The folder has two files: `GSE314906_whole_obs.csv.gz` (the table of all cells: patient, sample, time, response, cell type, quality) and `GSE314906_whole.h5ad` (the counts, 26.8 GB). Run the chunks one by one, from the top; each prints its tables under it. Nothing is written to disk. The big `.h5ad` file is NOT loaded: the chunks under "The .h5ad file" only read its structure, a few values and the gene names. In this dataset the responders are written `R` and the non-responders `NR` (column `group`), before treatment = `Baseline`, after treatment = `Treat` (column `sample_type`).
+
+```{r setup}
+options(width = 160)       # wider printed tables, so they do not wrap
+root  <- "E:/Data/GSE314906"
+f_obs <- file.path(root, "GSE314906_whole_obs.csv.gz")
+f_h5  <- file.path(root, "GSE314906_whole.h5ad")
+data.frame(file = c(basename(f_obs), basename(f_h5)), GB = round(file.info(c(f_obs, f_h5))$size / 1e9, 2))
+
+# Packages that the next steps may need (TRUE = installed)
+pk <- c("Seurat", "Matrix", "data.table", "rhdf5", "hdf5r", "zellkonverter", "anndata", "reticulate")
+print(sapply(pk, requireNamespace, quietly = TRUE))
+has_rhdf5 <- requireNamespace("rhdf5", quietly = TRUE)
+if (!has_rhdf5) cat("\nPackage rhdf5 is not installed, so the chunks under 'The .h5ad file' cannot run. To install it:\n  if (!requireNamespace('BiocManager')) install.packages('BiocManager'); BiocManager::install('rhdf5')\n")
+```
+
+## The cell table
+
+```{r meta}
+# One row per cell. The first column of the file holds the cell names and has no header name.
+t0 <- Sys.time()
+m <- tryCatch(as.data.frame(data.table::fread(f_obs)),
+              error = function(e) read.csv(gzfile(f_obs), stringsAsFactors = FALSE, check.names = FALSE))
+colnames(m)[1] <- "cell_id"
+for (v in c("treatment", "prognosis", "group", "treatment_group")) m[[v]][which(m[[v]] == "")] <- NA   # empty = no label
+cat("Read in ", round(as.numeric(difftime(Sys.time(), t0, units = "mins")), 1), " minutes\n", sep = "")
+
+cat("CELL TABLE: ", nrow(m), " cells, ", ncol(m), " columns, ", length(unique(m$patient)), " patients, ", length(unique(m$sample)), " samples\n", sep = "")
+cat("Columns: ", paste(colnames(m), collapse = ", "), "\n", sep = "")
+cat("Duplicated cell ids (0 = none): ", sum(duplicated(m$cell_id)), "\n", sep = "")
+cat("\nMissing values per column (NA or empty):\n")
+print(sapply(m, function(x) sum(is.na(x)) + if (is.character(x)) sum(x == "", na.rm = TRUE) else 0))
+```
+
+## Samples, patients and response
+
+```{r samples}
+# One row per sample (patient x time)
+vars <- c("patient", "sample_type", "treatment", "prognosis", "group", "is_pair", "treatment_group", "mandard_score", "tumor_cell_remain")
+s <- m[!duplicated(m$sample), c("sample", vars)]
+s$cells <- as.vector(table(m$sample)[s$sample])
+bad <- sapply(vars, function(v) sum(tapply(m[[v]], m$sample, function(z) length(unique(z))) > 1))
+cat("Samples with more than one value in a column (0 = each sample has one set of labels):\n"); print(bad)
+cat("\nSamples:\n")
+print(s[order(s$patient, s$sample_type), ], row.names = FALSE)
+```
+
+```{r response}
+cat("Samples by time (sample_type) and response (group). Out = patients that are not used (no treatment label):\n")
+print(table(Time = s$sample_type, Response = s$group, useNA = "ifany"))
+
+p <- s[!duplicated(s$patient), c("patient", "treatment", "prognosis", "group", "treatment_group", "is_pair", "mandard_score", "tumor_cell_remain")]
+chg <- sapply(c("treatment", "prognosis", "group"), function(v) sum(tapply(s[[v]], s$patient, function(z) length(unique(z))) > 1))
+cat("\nPatients: ", nrow(p), " | patients whose samples have different labels (0 = none):", paste(names(chg), chg, collapse = ", "), "\n", sep = "")
+cat("\nPatients by response (group):\n"); print(table(p$group, useNA = "ifany"))
+cat("\nPatients by treatment and response:\n"); print(table(Treatment = p$treatment, Response = p$group, useNA = "ifany"))
+cat("\nPatients by prognosis (CR, PR, SD, PD) and response:\n"); print(table(Prognosis = p$prognosis, Response = p$group, useNA = "ifany"))
+cat("\nPatients by treatment_group (A to D) and response:\n"); print(table(Group = p$treatment_group, Response = p$group, useNA = "ifany"))
+
+lab <- s[s$group %in% c("R", "NR"), ]
+cat("\nPatients with a response label (R or NR): ", length(unique(lab$patient)),
+    " | with both Baseline and Treat: ", sum(table(lab$patient) == 2), "\n", sep = "")
+```
+
+```{r pathology}
+# `group` follows the clinical response (prognosis: CR and PR = R, SD and PD = NR). The pathology scores (mandard_score: 1 = no tumor left,
+# 5 = no regression; tumor_cell_remain = share of tumor left) are separate columns. How the paper defines R and NR has to be checked before
+# they are used. For comparison, `path` is a second split made here: Mandard 1-2 = R, Mandard 3-5 = NR (patients without a score = NA).
+p$path <- ifelse(is.na(p$mandard_score), NA, ifelse(p$mandard_score <= 2, "R", "NR"))
+b <- s[s$sample_type == "Baseline", ]
+b <- b[!duplicated(b$patient), ]
+cat("Patients with a Baseline sample, by response (group) and Mandard score:\n")
+print(table(Response = b$group, Mandard = b$mandard_score, useNA = "ifany"))
+cat("\nShare of tumor cells left (tumor_cell_remain), by response (group):\n")
+print(tapply(b$tumor_cell_remain, b$group, summary))
+bb <- p[p$patient %in% b$patient, ]
+cat("\nPatients with a Baseline sample: response by group (rows) against the Mandard split path (columns):\n")
+print(table(group = bb$group, path = bb$path, useNA = "ifany"))
+cat("\nAll patients with a Mandard score (R = score 1-2, NR = score 3-5):\n"); print(table(p$path, useNA = "ifany"))
+```
+
+## Cell types
+
+```{r celltypes}
+cat("Cells per cell_type_correct and time:\n")
+print(addmargins(table(cell_type = m$cell_type_correct, time = m$sample_type)))
+
+ch <- m$cell_type != m$cell_type_correct
+cat("\nCells whose cell_type was changed in cell_type_correct (", sum(ch), "):\n", sep = "")
+print(table(cell_type = m$cell_type[ch], cell_type_correct = m$cell_type_correct[ch]))
+
+cat("\nFine groups (column subtype) inside each cell_type_correct, cells per time:\n")
+print(addmargins(table(type_subtype = paste(m$cell_type_correct, m$subtype, sep = " | "), time = m$sample_type)))
+
+k <- m$group %in% c("R", "NR")
+cat("\nCells of patients with a response label (R or NR), by cell_type_correct and time:\n")
+print(addmargins(table(cell_type = m$cell_type_correct[k], time = m$sample_type[k])))
+```
+
+```{r map}
+# PROPOSAL (kept only in memory): the cell type names used by the marker groups, built from `subtype`.
+# Not mapped: the Epi_ groups (which of them are cancer cells has to come from the paper), the CD4 groups, T_ groups, myeloid groups other
+# than Mp_C1QA, plasma cells, endothelial cells, and every group called Mix or Mito (mixed or low-quality clusters).
+map <- list(
+  "CD8"        = c("CD8_ANXA1", "CD8_CCL5", "CD8_CD74", "CD8_CX3CR1", "CD8_CXCL13", "CD8_FOS", "CD8_GZMK", "CD8_IFIT1", "CD8_KLRB1", "CD8_TYMS"),
+  "Treg"       = c("Treg_LTB", "Treg_TNFRSF4"),
+  "NK-cell"    = c("NK", "NK_CX3CR1"),
+  "B-cell"     = c("B_CD83", "B_DUSP4", "B_HLA-DRA", "B_RGS13"),
+  "Macrophage" = "Mp_C1QA",
+  "Fibroblast" = setdiff(unique(grep("^Fibro_", m$subtype, value = TRUE)), grep("Mix|Mito", unique(m$subtype), value = TRUE))
+)
+m$type <- NA_character_
+for (nm in names(map)) m$type[m$subtype %in% map[[nm]]] <- nm
+cat("Subtypes in each proposed cell type:\n"); print(map)
+cat("\nCells mapped: ", sum(!is.na(m$type)), " of ", nrow(m), "\n", sep = "")
+
+k <- m$group %in% c("R", "NR") & !is.na(m$type)
+cat("\nCells of patients with a response label, by proposed cell type and time:\n")
+print(addmargins(table(type = m$type[k], time = m$sample_type[k])))
+
+# Patients with at least min_cells cells of each proposed cell type, by response. Two definitions of response are shown:
+# `group` (clinical, the column of the table) and `path` (the Mandard split made above). Patients without a label are not counted.
+min_cells <- 20
+kk   <- !is.na(m$type)
+cnt  <- table(Type = m$type[kk], Patient = m$patient[kk], Time = m$sample_type[kk])
+pat  <- dimnames(cnt)$Patient
+defs <- list("group (clinical)" = p$group[match(pat, p$patient)], "path (Mandard 1-2 = R, 3-5 = NR)" = p$path[match(pat, p$patient)])
+for (tp in c("Baseline", "Treat")) {
+  ok <- apply(cnt[, , tp, drop = FALSE], c(1, 2), sum) >= min_cells        # types x patients with at least min_cells cells
+  for (d in names(defs)) {
+    cat("\nPatients with at least ", min_cells, " cells of the cell type, ", tp, ", response by ", d, ":\n", sep = "")
+    print(sapply(c(R = "R", NR = "NR"), function(r) rowSums(ok[, which(defs[[d]] %in% r), drop = FALSE])))
+  }
+}
+```
+
+## Quality
+
+```{r qc}
+cat("Quality per cell (already in the table):\n")
+print(summary(m[, c("total_counts", "n_genes_by_counts", "pct_counts_mt", "doublet_score")]))
+cat("\nCells with pct_counts_mt above 10 / 15 / 20 / 30: ", paste(sapply(c(10, 15, 20, 30), function(z) sum(m$pct_counts_mt > z)), collapse = " / "), " of ", nrow(m), "\n", sep = "")
+cat("Fewer than 500 genes: ", sum(m$n_genes_by_counts < 500), " | more than 5000 genes: ", sum(m$n_genes_by_counts > 5000), "\n", sep = "")
+cat("\npredicted_doublet:\n"); print(table(m$predicted_doublet, useNA = "ifany"))
+cat("\nCells per sample:\n"); print(summary(as.vector(table(m$sample))))
+cat("\nCells above 20% mitochondrial, by cell_type_correct:\n"); print(table(m$cell_type_correct[m$pct_counts_mt > 20]))
+```
+
+## The marker groups
+
+```{r groups}
+# Reads the marker groups of the six finished papers (../markers/papers_done) without running any test.
+collect <- function(paper) {
+  env <- new.env()
+  env$experiments <- list(); env$baseline_label <- "pre"; env$paper_name <- paper; env$paper_link <- ""
+  env$add_experiment <- function(id, group, cell_type, direction, genes, notes = "", timepoint = "pre", paper = "", link = "") {
+    env$experiments[[length(env$experiments) + 1]] <- list(id = id, cell_type = paste(cell_type, collapse = "+"),
+                                                           timepoint = paste(timepoint, collapse = "+"),
+                                                           direction = direction, genes = genes)
+  }
+  sys.source(file.path("../markers/papers_done", paste0(paper, ".R")), envir = env)
+  env$experiments
+}
+papers <- c("ji2024", "liu2023", "shen2026", "yang2024", "zhang2024", "zhao2026")
+ex <- unlist(lapply(papers, collect), recursive = FALSE)
+cat("Marker groups: ", length(ex), "\n", sep = "")
+```
+
+```{r testable}
+# For every marker group: patients with at least min_cells cells of its cell type (proposal above) at the time point where the paper
+# reports it (pre = Baseline, post = Treat). The zhao2026 groups were found in this very dataset, so they are not an independent test here.
+tmap <- c(pre = "Baseline", post = "Treat")
+rows <- lapply(ex, function(e) {
+  types <- strsplit(e$cell_type, "+", fixed = TRUE)[[1]]
+  tps   <- strsplit(e$timepoint, "+", fixed = TRUE)[[1]]
+  do.call(rbind, lapply(tps, function(tp) {
+    use <- intersect(types, dimnames(cnt)$Type)
+    cnt_ok <- function(resp) {
+      if (length(use) == 0) return(c(R = NA, NR = NA))
+      n <- apply(cnt[use, , tmap[[tp]], drop = FALSE], 2, sum)
+      c(R = sum(n >= min_cells & resp %in% "R"), NR = sum(n >= min_cells & resp %in% "NR"))
+    }
+    a <- cnt_ok(defs[[1]]); b2 <- cnt_ok(defs[[2]])
+    data.frame(id = e$id, cell_type = e$cell_type, time = tp, R_clin = a[["R"]], NR_clin = a[["NR"]], R_path = b2[["R"]], NR_path = b2[["NR"]],
+               note = if (grepl("^zhao2026", e$id)) "in-sample" else if (length(use) == 0) "cell type not mapped" else "",
+               stringsAsFactors = FALSE)
+  }))
+})
+cat("Patients per response (R / NR) usable for each marker group; _clin = by group, _path = by the Mandard split:\n")
+print(do.call(rbind, rows), row.names = FALSE)
+```
+
+## The .h5ad file
+
+```{r h5_structure}
+if (!has_rhdf5) stop("rhdf5 is not installed (see the first chunk)")
+cat("Top level of the .h5ad file (only the structure is read, not the data):\n")
+print(rhdf5::h5ls(f_h5, recursive = FALSE)[, c("group", "name", "otype", "dclass", "dim")], row.names = FALSE)
+
+cat("\nThree levels down (X, raw, layers, obs and var with their columns):\n")
+all_h5 <- rhdf5::h5ls(f_h5, recursive = 3)
+print(all_h5[, c("group", "name", "otype", "dclass", "dim")], row.names = FALSE)
+
+show_attr <- function(path) {
+  a <- tryCatch(rhdf5::h5readAttributes(f_h5, path), error = function(e) NULL)
+  if (length(a) > 0) {
+    cat("\nAttributes of ", path, ":\n", sep = "")
+    print(lapply(a, function(z) if (length(z) > 8) c(head(z, 8), "...") else z))
+  }
+}
+for (pth in c("/", "X", "raw", "raw/X", "layers", "obs", "var")) show_attr(pth)
+```
+
+```{r h5_matrix}
+# Looks at each matrix of the file (X, raw/X, layers): are the values whole numbers (raw counts), how many non-zero values there are
+# (this decides how much memory the matrix needs), and whether the non-zero genes per cell equal n_genes_by_counts of the cell table.
+if (!has_rhdf5) stop("rhdf5 is not installed (see the first chunk)")
+exists_h5 <- function(pth) any(all_h5$group == dirname(paste0("/", pth)) & all_h5$name == basename(pth))
+layers <- all_h5$name[all_h5$group == "/layers"]
+cands  <- c("X", "raw/X", if (length(layers) > 0) paste0("layers/", layers))
+cands  <- cands[vapply(cands, exists_h5, TRUE)]
+cat("Matrices in the file: ", paste(cands, collapse = ", "), "\n", sep = "")
+
+peek_matrix <- function(pth) {
+  cat("\n==== ", pth, " ====\n", sep = "")
+  if (!exists_h5(paste0(pth, "/data"))) { cat("No 'data' dataset inside: a dense matrix or another layout; see the listing above.\n"); return(invisible(NULL)) }
+  x <- as.vector(rhdf5::h5read(f_h5, paste0(pth, "/data"), index = list(1:2000), bit64conversion = "double"))
+  cat("First ", length(x), " values: whole numbers = ", all(x == round(x)), " | smallest ", min(x), " | largest ", max(x), "\n", sep = "")
+  print(head(x, 15))
+  ip  <- as.numeric(rhdf5::h5read(f_h5, paste0(pth, "/indptr"), bit64conversion = "double"))
+  nnz <- ip[length(ip)]
+  cat("indptr has ", length(ip), " values (a CSR matrix has cells + 1, a CSC matrix genes + 1) | non-zero values: ",
+      format(nnz, big.mark = ",", scientific = FALSE), " | as an R sparse matrix about ", round(nnz * 12 / 1e9, 1), " GB\n", sep = "")
+  if (length(ip) - 1 == nrow(m)) {
+    cat("Non-zero genes per cell equal to n_genes_by_counts of the cell table, in the same cell order: ",
+        round(100 * mean(diff(ip) == m$n_genes_by_counts), 2), "% of cells\n", sep = "")
+  }
+  invisible(NULL)
+}
+for (pth in cands) tryCatch(peek_matrix(pth), error = function(e) cat("Could not read ", pth, ": ", conditionMessage(e), "\n", sep = ""))
+```
+
+```{r h5_names}
+# Gene names (rows of var) and cell names (rows of obs) of the .h5ad file
+if (!has_rhdf5) stop("rhdf5 is not installed (see the first chunk)")
+read_index <- function(grp) {
+  a  <- tryCatch(rhdf5::h5readAttributes(f_h5, grp), error = function(e) list())
+  nm <- if (!is.null(a[["_index"]])) as.character(a[["_index"]]) else "_index"
+  as.character(rhdf5::h5read(f_h5, paste0(grp, "/", nm)))
+}
+genes <- read_index("var")
+cells <- read_index("obs")
+cat("Genes: ", length(genes), " | duplicated names: ", sum(duplicated(genes)), "\n", sep = "")
+cat("First genes: ", paste(head(genes, 10), collapse = " "), "\n", sep = "")
+cat("Genes that start with MT-: ", sum(grepl("^MT-", genes)), "\n", sep = "")
+cat("Cells: ", length(cells), " | names and order same as the cell table: ", identical(cells, m$cell_id),
+    " | same set: ", setequal(cells, m$cell_id), "\n", sep = "")
+```
+
+## Do the marker genes exist in this file?
+
+```{r genes}
+# Counts how many genes of each marker group are rows of the matrix (run the chunks `groups` and `h5_names` first).
+have <- genes
+cvg <- do.call(rbind, lapply(ex, function(e) {
+  g <- unique(sub("[+-]$", "", e$genes))      # a + or - after a gene only sets its sign in the score
+  data.frame(id = e$id, time = e$timepoint, cell_type = e$cell_type, genes = length(g), in_matrix = sum(g %in% have),
+             missing = paste(setdiff(g, have), collapse = " "), stringsAsFactors = FALSE)
+}))
+cvg$pct_in_matrix <- round(100 * cvg$in_matrix / cvg$genes)
+print(cvg[, c("id", "time", "cell_type", "genes", "in_matrix", "pct_in_matrix")], row.names = FALSE)
+
+cat("\nGenes missing from the matrix:\n")
+print(cvg[cvg$in_matrix < cvg$genes, c("id", "missing")], row.names = FALSE)
+```
+```{r}
+m <- read.csv(gzfile("E:/Data/GSE314906/GSE314906_whole_obs.csv.gz"))
+sort(unique(m$subtype))
+
+```
+```{r}
+m <- read.csv(gzfile("E:/Data/GSE314906/GSE314906_whole_obs.csv.gz"))
+e <- m[grepl("^Epi_", m$subtype), ]
+table(e$subtype, e$cell_type_correct)
+table(e$subtype, e$cell_type)
+table(e$subtype, e$majority_voting)
+```
+

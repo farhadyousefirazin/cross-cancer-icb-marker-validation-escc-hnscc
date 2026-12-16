@@ -1,0 +1,143 @@
+---
+title: "08_check_GSE314906"
+output: html_document
+---
+
+Checks the results of `07_run_GSE314906.Rmd` with separate code. It reads every experiment in `../results_markers/GSE314906/ALL_results_GSE314906.csv` and does two things:
+
+1. **Recompute:** it makes the AUC again without the pipeline files (own choice of cells and patients, UCell score, patient mean, and the AUC formula by ranks) and compares it with the table. A difference means an error in the pipeline or in this notebook.
+2. **Shuffle:** it shuffles the responder / non-responder labels of the patients 10,000 times and shows how large an AUC chance alone gives, and how often chance gives an AUC as good as the real one (one-sided, in the tested direction). The shuffle cannot find code errors (the cell scores never see the labels); it shows how far each AUC is from chance.
+
+Run the chunks in order. Only the 7 object files in `E:/Data/GSE314906/built/` are read (one cell type at a time). The only file written is `../results_markers/GSE314906/checks_GSE314906.csv`. Experiments of Zhao 2026 are marked `in_sample = TRUE`: their gene groups were found in this dataset.
+
+```{r setup}
+suppressPackageStartupMessages({ library(Seurat); library(Matrix); library(UCell) })
+
+built_dir   <- "E:/Data/GSE314906/built"
+res_file    <- "../results_markers/GSE314906/ALL_results_GSE314906.csv"
+out_file    <- "../results_markers/GSE314906/checks_GSE314906.csv"
+n_perm      <- 10000      # label shuffles for each experiment
+perm_seed   <- 1
+block_cells <- 20000      # cells scored at a time (the scores do not depend on this)
+
+types     <- c("CD8", "Treg", "NK-cell", "B-cell", "Macrophage", "Fibroblast", "Cancer cell")
+type_file <- function(type) file.path(built_dir, paste0("GSE314906_", gsub(" ", "_", type), ".rds"))
+
+# Settings are read from the pipeline files (not run): PART 1 of 00_EDIT_paper_info.R and min_cells of 01_rules.R
+p1 <- new.env()
+sys.source("../markers/00_EDIT_paper_info.R", envir = p1)
+if (p1$dataset_name != "GSE314906") stop("PART 1 of markers/00_EDIT_paper_info.R is set for ", p1$dataset_name, ", not GSE314906.")
+rules     <- readLines("../markers/01_rules.R")
+min_cells <- as.numeric(sub("^min_cells\\s*<-\\s*([0-9.]+).*", "\\1", grep("^min_cells\\s*<-", rules, value = TRUE)[1]))
+if (!is.finite(min_cells)) stop("Could not read min_cells from markers/01_rules.R")
+cat("min_cells =", min_cells, "| responders:", paste(p1$responder_labels, collapse = ","),
+    "| non-responders:", paste(p1$nonresponder_labels, collapse = ","), "\n")
+
+if (!file.exists(res_file)) stop("No results table yet: ", res_file, ". Run the paper chunks of 07_run_GSE314906.Rmd first.")
+res  <- read.csv(res_file, check.names = FALSE, stringsAsFactors = FALSE)
+need <- c("experiment", "responders", "non_responders", "AUC")
+if (!all(need %in% colnames(res))) stop("Columns missing in the results table: ", paste(setdiff(need, colnames(res)), collapse = ", "))
+cat(nrow(res), "experiments in the results table\n")
+```
+
+```{r experiments}
+# The gene lists, cell types, time points and directions come from the paper files, not from the results table
+read_paper <- function(file) {
+  e <- new.env()
+  e$found <- list()
+  e$add_experiment <- function(id, group, cell_type, direction, genes, notes = "", timepoint = NULL, paper = NULL, link = NULL) {
+    e$found[[id]] <- list(id = id, cell_type = cell_type, direction = direction, genes = genes,
+                          timepoint = if (is.null(timepoint)) p1$baseline_label else timepoint)
+  }
+  sys.source(file, envir = e)
+  e$found
+}
+files  <- list.files("../markers/papers_done", pattern = "\\.R$", full.names = TRUE)
+all_ex <- unlist(lapply(files, read_paper), recursive = FALSE)
+if (anyDuplicated(names(all_ex))) stop("Experiment ids used twice: ", paste(names(all_ex)[duplicated(names(all_ex))], collapse = ", "))
+miss <- setdiff(res$experiment, names(all_ex))
+if (length(miss) > 0) stop("In the results table but in no paper file: ", paste(miss, collapse = ", "))
+type_of <- vapply(res$experiment, function(i) {
+  t <- intersect(all_ex[[i]]$cell_type, types)
+  if (length(t) != 1) stop("Experiment ", i, ": expected one cell type among the 7 objects, found: ", paste(all_ex[[i]]$cell_type, collapse = ", "))
+  t
+}, "")
+if (!all(file.exists(vapply(unique(type_of), type_file, "")))) stop("Some object files are missing in ", built_dir, ". Run build_object in 07_run_GSE314906.Rmd.")
+print(table(type_of))
+```
+
+```{r check}
+# AUC by ranks (Mann-Whitney): the chance that a random responder has a higher score than a random non-responder, ties count half
+auc_of <- function(r, idx_r, nR, nN) (sum(r[idx_r]) - nR * (nR + 1) / 2) / (nR * nN)
+get_counts <- function(o) tryCatch(GetAssayData(o, layer = "counts"), error = function(e) GetAssayData(o, slot = "counts"))
+
+rows <- list()
+for (type in unique(type_of)) {
+  cat("\nLoading ", type, " (", round(file.size(type_file(type)) / 1024^3, 1), " GB)...\n", sep = "")
+  if (exists("chk_obj")) rm(chk_obj)
+  invisible(gc())
+  chk_obj <- readRDS(type_file(type))
+  meta    <- chk_obj@meta.data
+  cnt     <- get_counts(chk_obj)
+  pat <- as.character(meta[[p1$col_patient]])
+  oc  <- as.character(meta[[p1$col_outcome]])
+  grp <- ifelse(oc %in% p1$responder_labels, "R", ifelse(oc %in% p1$nonresponder_labels, "NR", NA_character_))
+
+  for (id in res$experiment[type_of == type]) {
+    ex <- all_ex[[id]]
+    # cells: this cell type at this time point, in patients with a response label and at least min_cells such cells
+    cand   <- meta[[p1$col_time]] == ex$timepoint & meta[[p1$col_celltype]] %in% ex$cell_type & !is.na(grp)
+    n_pat  <- table(pat[cand])
+    keep_p <- names(n_pat)[n_pat >= min_cells]
+    cells  <- which(cand & pat %in% keep_p)
+    # UCell score of every cell (raw counts; a + or - after a gene is read by UCell)
+    present <- gsub("[+-]$", "", ex$genes) %in% rownames(cnt)
+    feats   <- list(score = ex$genes[present])
+    sc <- numeric(length(cells))
+    for (s in seq(1L, length(cells), by = block_cells)) {
+      ii <- s:min(s + block_cells - 1L, length(cells))
+      sc[ii] <- ScoreSignatures_UCell(cnt[, cells[ii], drop = FALSE], features = feats)[, 1]
+    }
+    # patient score = mean cell score; group of each patient
+    pm   <- tapply(sc, pat[cells], mean)
+    is_r <- tapply(grp[cells], pat[cells], function(v) v[1])[names(pm)] == "R"
+    nR <- sum(is_r); nN <- sum(!is_r)
+    r  <- rank(pm)
+    hi <- auc_of(r, which(is_r), nR, nN)
+    auc_mine <- if (ex$direction == "higher") hi else 1 - hi
+    # shuffle the labels over the same patients
+    set.seed(perm_seed)
+    null_hi  <- vapply(seq_len(n_perm), function(b) auc_of(r, sample.int(length(r), nR), nR, nN), 0)
+    null_dir <- if (ex$direction == "higher") null_hi else 1 - null_hi
+    eng <- res[res$experiment == id, ][1, ]
+    rows[[id]] <- data.frame(
+      experiment = id, in_sample = grepl("^zhao2026", id), cell_type = type, timepoint = ex$timepoint, direction = ex$direction,
+      genes_used = sum(present), responders = nR, non_responders = nN,
+      AUC_table = eng$AUC, AUC_recomputed = auc_mine, difference = abs(eng$AUC - auc_mine),
+      same_patients = (eng$responders == nR) & (eng$non_responders == nN),
+      chance_low = unname(quantile(null_dir, 0.025)), chance_high = unname(quantile(null_dir, 0.975)),
+      p_shuffle = (1 + sum(null_dir >= auc_mine - 1e-12)) / (n_perm + 1),
+      stringsAsFactors = FALSE)
+    cat("  ", id, ": table ", round(eng$AUC, 4), " | recomputed ", round(auc_mine, 4), "\n", sep = "")
+    rm(sc, pm, cells); invisible(gc())
+  }
+  rm(chk_obj, cnt, meta); invisible(gc())
+}
+chk <- do.call(rbind, rows)
+rownames(chk) <- NULL
+```
+
+```{r summary}
+chk$matches <- chk$difference < 1e-6 & chk$same_patients
+show <- chk
+show[c("AUC_table", "AUC_recomputed", "chance_low", "chance_high")] <- lapply(show[c("AUC_table", "AUC_recomputed", "chance_low", "chance_high")], round, 3)
+show$p_shuffle <- signif(show$p_shuffle, 2)
+print(show[, c("experiment", "in_sample", "responders", "non_responders", "AUC_table", "AUC_recomputed", "matches", "chance_low", "chance_high", "p_shuffle")], row.names = FALSE)
+if (all(chk$matches)) {
+  cat("\nRECOMPUTE: all ", nrow(chk), " experiments match the table (same AUC to 6 decimals, same patients).\n", sep = "")
+} else {
+  cat("\nRECOMPUTE: DIFFERENT for ", sum(!chk$matches), " of ", nrow(chk), " experiments: ", paste(chk$experiment[!chk$matches], collapse = ", "), "\n", sep = "")
+}
+write.csv(chk, out_file, row.names = FALSE)
+cat("Saved:", normalizePath(out_file, winslash = "/", mustWork = FALSE), "\n")
+```

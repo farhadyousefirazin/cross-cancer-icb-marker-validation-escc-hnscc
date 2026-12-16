@@ -12,19 +12,19 @@
 
 
 # PART 1 - DATASET: the data the markers are tested on ----
-dataset_name <- "GSE286827"                  # used in file names and report titles
-data_path    <- "E:/Data/27/built/GSE286827_Seurat_Object_291727cells_withMetaData.rds"   # Seurat object file; use / and not backslash
+dataset_name <- "GSE314906"                  # used in file names and report titles
+data_path    <- "E:/Data/GSE314906/built"    # folder with one Seurat object per cell type (made by 07_run_GSE314906.Rmd); use / and not backslash
 
 col_patient  <- "Patient"                    # names of the metadata columns in the Seurat object
-col_time     <- "treatment"                  # in this object it holds pre / post (the timepoint), not the drug
-col_outcome  <- "outcome"
+col_time     <- "timepoint"                  # holds pre / post (Baseline / Treat)
+col_outcome  <- "outcome"                    # R / NR from the Mandard grade
 col_celltype <- "Refined_Celltype"
-col_drug     <- "Neoadj_type"                # metadata column with each patient's drug, e.g. "Regimen"; NULL = none
-drug_default <- "durvalumab with or without tremelimumab"   # shown in the treatment table when col_drug is NULL
+col_drug     <- "Regimen"                    # metadata column with each patient's drug; NULL = none
+drug_default <- "PD-1 antibody plus chemotherapy"   # shown in the treatment table when col_drug is NULL
 
 baseline_label      <- "pre"                 # value of col_time for before treatment; an experiment without its own timepoint uses it
-responder_labels    <- c("R")                # ASSUMPTION: check how the dataset's paper defines these
-nonresponder_labels <- c("NR")               # patients with any other label are left out and written in the log
+responder_labels    <- c("R")                # Mandard grade 1-2 (Zhao 2026)
+nonresponder_labels <- c("NR")               # Mandard grade 3-5; patients with any other label are left out and written in the log
 
 
 # PART 2 - PAPER: where the marker groups come from ----

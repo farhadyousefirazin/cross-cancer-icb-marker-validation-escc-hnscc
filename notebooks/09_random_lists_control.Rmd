@@ -1,0 +1,382 @@
+---
+title: "09_random_lists_control"
+output: html_document
+---
+
+Random-list control for one dataset. For every experiment in `../results_markers/<dataset>/ALL_results_<dataset>.csv` it takes exactly the cells and patients of that experiment and scores `n_random` random gene lists in them, besides the published list. A random list has as many genes as the published list (the genes found in the dataset). With `null_type = "matched"` each random gene has about the same expression level as the gene it replaces, in the same cells; signed genes (`+` / `-`) keep their signs. The AUC of every random list is computed with the pipeline's rules (UCell on raw counts, patient score = mean of the cell scores, responders as the positive class), in the experiment's direction: above 0.5 = as the paper says.
+
+The question it answers: how often does a random list do as well as the published list?
+
+- `p_random`: the share of random lists with an AUC at least as high as the published list's (the published list counts as one list, so the smallest value is 1 / (n_random + 1)). Small = random lists rarely do this well.
+- `p_opposite`: the same for the other side (random lists with an AUC at most as low). Small = the published list is *more reversed* than random lists.
+- `q_BH`: `p_random` corrected for the number of experiments in the table (Benjamini-Hochberg).
+- `null_q025`, `null_q975`: where 95% of the random lists fall. A published AUC inside this range cannot be told from a random list. The width of the range also shows what the dataset could detect at all: small groups give wide ranges.
+- `share_random_ge_cut_high`: the share of random lists with an AUC of at least 0.60, the cut-off of the label "Works" (`cut_high` of `01_rules.R`). It says how often chance alone passes that cut-off.
+- `class`: my sorting of the 29 groups in the audit report. Direct = the paper compares genes inside this cell type, as we do; Indirect = the paper reports cell abundance; Proxy = a different quantity; Our reading = time point and direction are ours.
+- `AUC_recomputed` must equal `AUC_table` (`matches` = TRUE, same patients too): the published list is scored in the same call as the random lists, so this proves that the random lists are scored the way the pipeline scores. `ucell_alone_diff` must be about 0: it is the difference between scoring the published list alone and together with the random lists.
+
+Only the files in `../results_markers/<dataset>/random_control/` are written; the pipeline's own results are only read. The dataset is the one set in PART 1 of `../markers/00_EDIT_paper_info.R` (one object per cell type in a folder, as for GSE314906, or one object file).
+
+Steps:
+
+1. Run the chunk `setup` and the chunk `experiments`.
+2. First time: set `test_run <- TRUE` in `setup` and run `setup` again. The chunk `run` then does 2 experiments with 50 random lists and saves them in `random_control_test`. Look at the printed lines (the AUCs must match the table), then set `test_run <- FALSE`.
+3. Run the chunk `run`. The time of every experiment is printed (and saved in the column `seconds`); if it is too slow, lower `n_random` (500 is still fine). One cell type is in memory at a time. It can be stopped and started again: finished experiments (same settings) are skipped.
+4. Run the chunks `summary` and `plot`.
+
+Saved in `../results_markers/<dataset>/random_control/`:
+
+- `random_control_<dataset>.csv`: one row per experiment (the table to use) and `random_control_<dataset>.png`: the figure
+- `<paper>/<time point>_<direction>/<dataset>_<experiment>_random_lists.csv`: the AUC of every random list of one experiment
+- `work/`: one small file per finished experiment (lets a stopped run go on)
+
+```{r setup}
+suppressPackageStartupMessages({ library(Seurat); library(Matrix); library(UCell) })
+
+# Settings you may change ----
+test_run    <- FALSE        # TRUE = quick test: only 2 experiments and 50 random lists, saved in random_control_test (the real folder is not touched)
+n_random    <- 1000         # random lists scored for every experiment
+null_type   <- "matched"    # "matched" = a random gene has about the same expression as the real gene it replaces (recommended); "uniform" = any gene
+n_bins      <- 25           # expression levels used by "matched"
+random_seed <- 1
+block_cells <- 10000        # cells scored at a time (memory only; the scores do not depend on it)
+ucell_chunk <- 1000         # cells UCell ranks at a time inside a block (memory and speed only)
+only        <- c("yang2024_cd8_tex_cxcl13_post", "yang2024_cd8_tex_stmn1_post", "shen2026_treg_post",
+                "yang2024_treg_tnfrsf4_post", "yang2024_macro_spp1_post", "zhao2026_exhaustion_post")   # the 6 groups with shuffle p < 0.05; NULL = all 29 experiments
+skip_done   <- TRUE         # TRUE = an experiment that was finished before with the same settings is not run again
+
+stopifnot(null_type %in% c("matched", "uniform"))
+if (test_run) n_random <- 50
+
+# Dataset settings: PART 1 of the pipeline's settings file (the file is only read)
+p1 <- new.env()
+sys.source("../markers/00_EDIT_paper_info.R", envir = p1)
+dataset <- p1$dataset_name
+
+# Fixed numbers of the study, read from 01_rules.R
+rules <- readLines("../markers/01_rules.R")
+read_rule <- function(name) {
+  ln <- grep(paste0("^", name, "\\s*<-"), rules, value = TRUE)[1]
+  as.numeric(sub(paste0("^", name, "\\s*<-\\s*([0-9.]+).*"), "\\1", ln))
+}
+min_cells <- read_rule("min_cells")
+cut_high  <- read_rule("cut_high")
+cut_low   <- read_rule("cut_low")
+if (!all(is.finite(c(min_cells, cut_high, cut_low)))) stop("Could not read min_cells, cut_high and cut_low from markers/01_rules.R")
+
+# Folders
+out_dir  <- file.path("..", "results_markers", dataset)
+rc_dir   <- file.path(out_dir, if (test_run) "random_control_test" else "random_control")
+work_dir <- file.path(rc_dir, "work")
+dir.create(work_dir, showWarnings = FALSE, recursive = TRUE)
+
+# The results table of the pipeline
+res_file <- file.path(out_dir, paste0("ALL_results_", dataset, ".csv"))
+if (!file.exists(res_file)) stop("No results table: ", res_file, ". Run the paper chunks of the run notebook of ", dataset, " first.")
+res  <- read.csv(res_file, check.names = FALSE, stringsAsFactors = FALSE)
+need <- c("experiment", "responders", "non_responders", "AUC")
+if (!all(need %in% colnames(res))) stop("Columns missing in the results table: ", paste(setdiff(need, colnames(res)), collapse = ", "))
+
+# Where the Seurat objects are: a folder with one object per cell type, or one object file
+data_path <- p1$data_path
+if (dir.exists(data_path)) {
+  obj_mode  <- "per_type"
+  rds       <- list.files(data_path, pattern = "\\.rds$", full.names = TRUE)
+  type_file <- setNames(rds, gsub("_", " ", sub(paste0("^", dataset, "_"), "", sub("\\.rds$", "", basename(rds)))))
+  cat("Objects (one per cell type):", paste(names(type_file), collapse = ", "), "\n")
+} else if (file.exists(data_path)) {
+  obj_mode <- "single"
+  cat("One object file:", data_path, "\n")
+} else {
+  stop("data_path of PART 1 does not exist: ", data_path)
+}
+
+# Class of each group, from the audit report
+direct_ids <- c("ji2024_cd8_up", "ji2024_cd8_down", "ji2024_nk_up", "ji2024_nk_down", "ji2024_treg_down", "zhang2024_lmo2_gcb", "zhang2024_cd55_bm")
+proxy_ids  <- "ji2024_cancer_regulons"
+own_ids    <- c("zhao2026_gp2", "zhao2026_gp1_gp2_balance", "zhao2026_gp2_post", "zhao2026_gp1_gp2_balance_post",
+                "zhao2026_cytotoxicity_post", "zhao2026_exhaustion_post")
+class_of <- function(id) ifelse(id %in% direct_ids, "Direct", ifelse(id %in% proxy_ids, "Proxy", ifelse(id %in% own_ids, "Our reading", "Indirect")))
+
+cat("Dataset:", dataset, "| experiments in the results table:", nrow(res), "| test_run:", test_run,
+    "| random lists:", n_random, "(", null_type, ") | min_cells:", min_cells, "\n")
+cat("Saved in:", normalizePath(rc_dir, winslash = "/", mustWork = FALSE), "\n")
+```
+
+```{r experiments}
+# The gene lists, cell types, time points and directions come from the paper files (as in 08_check_GSE314906.Rmd)
+read_paper <- function(file) {
+  e <- new.env()
+  e$found <- list()
+  e$add_experiment <- function(id, group, cell_type, direction, genes, notes = "", timepoint = NULL, paper = NULL, link = NULL) {
+    e$found[[id]] <- list(id = id, cell_type = cell_type, direction = direction, genes = genes,
+                          timepoint = if (is.null(timepoint)) p1$baseline_label else timepoint)
+  }
+  sys.source(file, envir = e)
+  e$found
+}
+files    <- list.files("../markers/papers_done", pattern = "\\.R$", full.names = TRUE)
+all_ex   <- list()
+paper_of <- character()
+for (f in files) {
+  e <- read_paper(f)
+  all_ex <- c(all_ex, e)
+  paper_of[names(e)] <- sub("\\.R$", "", basename(f))        # the paper's results folder is named like its file (ji2024, shen2026, ...)
+}
+if (anyDuplicated(names(all_ex))) stop("Experiment ids used twice: ", paste(names(all_ex)[duplicated(names(all_ex))], collapse = ", "))
+miss <- setdiff(res$experiment, names(all_ex))
+if (length(miss) > 0) stop("In the results table but in no paper file: ", paste(miss, collapse = ", "))
+
+ids <- res$experiment
+if (!is.null(only)) {
+  bad <- setdiff(only, ids)
+  if (length(bad) > 0) stop("Not in the results table: ", paste(bad, collapse = ", "))
+  ids <- ids[ids %in% only]
+}
+if (test_run) ids <- head(ids, 2)
+
+# The object (cell type) that each experiment needs
+key_of <- vapply(ids, function(i) {
+  if (obj_mode == "single") return("all")
+  t <- intersect(all_ex[[i]]$cell_type, names(type_file))
+  if (length(t) != 1) stop("Experiment ", i, ": expected one cell type among the objects (", paste(names(type_file), collapse = ", "),
+                           "), found: ", paste(all_ex[[i]]$cell_type, collapse = ", "))
+  t
+}, "")
+cat(length(ids), "experiments to do\n")
+print(table(key_of))
+```
+
+```{r run}
+get_counts <- function(o) tryCatch(GetAssayData(o, layer = "counts"), error = function(e) GetAssayData(o, slot = "counts"))
+
+# AUC (responders positive; ties count half) of every column of a patient-by-list score matrix
+auc_rank <- function(pm, is_r) {
+  nR <- sum(is_r); nN <- sum(!is_r)
+  rk <- apply(pm, 2, rank)
+  (colSums(rk[is_r, , drop = FALSE]) - nR * (nR + 1) / 2) / (nR * nN)
+}
+
+# One result row
+make_row <- function(id, ex, nR, nN, k, k_total, real, nul, eng, diff_alone, secs) {
+  has <- length(nul) > 0 && is.finite(real)
+  data.frame(
+    dataset = dataset, experiment = id, class = class_of(id),
+    in_sample = (dataset == "GSE314906" && grepl("^zhao2026", id)),
+    cell_type = paste(ex$cell_type, collapse = " + "), timepoint = ex$timepoint, direction = ex$direction,
+    genes_used = k, genes_total = k_total, responders = nR, non_responders = nN,
+    AUC_table = eng$AUC, AUC_recomputed = real,
+    matches = if (has) isTRUE(abs(eng$AUC - real) < 1e-6 && eng$responders == nR && eng$non_responders == nN) else NA,
+    ucell_alone_diff = diff_alone,
+    n_random = length(nul), null_type = null_type,
+    null_mean = if (has) mean(nul) else NA_real_,
+    null_sd   = if (has) sd(nul) else NA_real_,
+    null_q025 = if (has) unname(quantile(nul, 0.025)) else NA_real_,
+    null_q975 = if (has) unname(quantile(nul, 0.975)) else NA_real_,
+    share_random_ge_cut_high = if (has) mean(nul >= cut_high) else NA_real_,
+    share_random_le_cut_low  = if (has) mean(nul <= cut_low) else NA_real_,
+    p_random   = if (has) (1 + sum(nul >= real - 1e-12)) / (length(nul) + 1) else NA_real_,
+    p_opposite = if (has) (1 + sum(nul <= real + 1e-12)) / (length(nul) + 1) else NA_real_,
+    seconds = secs, stringsAsFactors = FALSE)
+}
+
+# A finished experiment is saved in work/ with the settings that made it
+settings_sig <- paste(n_random, null_type, n_bins, random_seed, min_cells, sep = "|")
+work_file <- function(id) file.path(work_dir, paste0(dataset, "_", id, ".rds"))
+is_done   <- function(id) { f <- work_file(id); file.exists(f) && identical(readRDS(f)$sig, settings_sig) }
+
+for (key in unique(key_of)) {
+  ids_k <- names(key_of)[key_of == key]
+  todo  <- if (skip_done) ids_k[!vapply(ids_k, is_done, TRUE)] else ids_k
+  if (length(todo) == 0) { cat("\n", key, ": all experiments done before, skipped\n", sep = ""); next }
+
+  f <- if (obj_mode == "per_type") type_file[[key]] else data_path
+  cat("\nLoading ", key, " (", round(file.size(f) / 1024^3, 1), " GB)...\n", sep = "")
+  t_load <- Sys.time()
+  obj  <- readRDS(f)
+  meta <- obj@meta.data
+  cnt  <- get_counts(obj)
+  rm(obj); invisible(gc())
+  cat("  loaded in ", round(as.numeric(difftime(Sys.time(), t_load, units = "secs"))), " s: ", ncol(cnt), " cells, ", nrow(cnt), " genes\n", sep = "")
+  if (!identical(rownames(meta), colnames(cnt))) cnt <- cnt[, rownames(meta), drop = FALSE]
+  rn  <- rownames(cnt)
+  pat <- as.character(meta[[p1$col_patient]])
+  oc  <- as.character(meta[[p1$col_outcome]])
+  tm  <- as.character(meta[[p1$col_time]])
+  ct  <- as.character(meta[[p1$col_celltype]])
+
+  for (id in todo) {
+    t0 <- Sys.time()
+    ex <- all_ex[[id]]
+    tp <- ex$timepoint
+    eng <- res[res$experiment == id, ][1, ]
+
+    # Patients and cells, by the engine's rules: response label from the patient's cells at this time point (two labels = left out),
+    # at least min_cells cells of the cell type at this time point
+    is_time <- tm %in% tp
+    is_type <- is_time & (ct %in% ex$cell_type)
+    if (!any(is_type)) { warning(id, ": no cells of this type at '", tp, "'; skipped"); next }
+    lab_t  <- tapply(oc[is_time], pat[is_time], function(x) paste(sort(unique(x[!is.na(x)])), collapse = "/"))
+    pnames <- names(lab_t)
+    lab    <- as.character(lab_t)
+    grp    <- ifelse(lab %in% p1$responder_labels, "R", ifelse(lab %in% p1$nonresponder_labels, "NR", NA_character_))
+    n_pat  <- as.vector(table(factor(pat[is_type], levels = pnames)))
+    keep   <- !is.na(grp) & n_pat >= min_cells
+    used_p <- pnames[keep]
+    grp_u  <- grp[keep]
+    nR <- sum(grp_u == "R"); nN <- sum(grp_u == "NR")
+
+    # Genes found in the dataset (a + or - after a gene is read by UCell)
+    base    <- gsub("[+-]$", "", ex$genes)
+    present <- base %in% rn
+    k       <- sum(present)
+    if (nR < 2 || nN < 2 || k == 0) {
+      cat("  ", id, ": not testable (", nR, " responders, ", nN, " non-responders, ", k, " genes found)\n", sep = "")
+      row <- make_row(id, ex, nR, nN, k, length(present), NA_real_, numeric(0), eng, NA_real_, NA_real_)
+      saveRDS(list(sig = settings_sig, row = row, null = numeric(0)), work_file(id))
+      next
+    }
+    real_feats <- ex$genes[present]
+
+    cells  <- which(is_type & pat %in% used_p)
+    blocks <- split(cells, ceiling(seq_along(cells) / block_cells))
+
+    # Expression level of every gene in these cells, to match the random genes
+    gsum <- numeric(length(rn))
+    for (bk in blocks) gsum <- gsum + Matrix::rowSums(cnt[, bk, drop = FALSE])
+    gene_mean <- gsum / length(cells)
+    bin       <- cut(rank(gene_mean, ties.method = "first"), breaks = n_bins, labels = FALSE)
+
+    # Random lists: same number of genes, same signs; never a gene of the real list, never a gene name ending in + or -
+    ok_gene  <- !grepl("[+-]$", rn) & !(rn %in% base)
+    pool     <- rn[ok_gene]
+    pool_bin <- split(pool, bin[ok_gene])
+    real_bin <- bin[match(base[present], rn)]
+    sgn      <- ifelse(grepl("[+-]$", real_feats), substring(real_feats, nchar(real_feats)), "")
+    set.seed(random_seed)
+    rand_feats <- vector("list", n_random)
+    for (i in seq_len(n_random)) {
+      pick <- character(k)
+      if (null_type == "matched") {
+        for (bn in unique(real_bin)) {
+          w  <- which(real_bin == bn)
+          pb <- pool_bin[[as.character(bn)]]
+          if (length(pb) < length(w)) pb <- pool
+          pick[w] <- sample(pb, length(w))
+        }
+      } else {
+        pick <- sample(pool, k)
+      }
+      rand_feats[[i]] <- paste0(pick, sgn)
+    }
+    names(rand_feats) <- sprintf("rand%05d", seq_len(n_random))
+    feats <- c(list(real = real_feats), rand_feats)
+
+    # Score the cells block by block; keep only the sum of the cell scores of each patient
+    used_n <- length(used_p)
+    cat("  ", id, ": scoring ", length(cells), " cells in ", length(blocks), " block(s), ", length(feats), " lists (", format(Sys.time(), "%H:%M:%S"), ")\n", sep = "")
+    psum   <- matrix(0, nrow = used_n, ncol = length(feats), dimnames = list(used_p, NULL))
+    pcnt   <- setNames(numeric(used_n), used_p)
+    diff_alone <- NA_real_
+    for (j in seq_along(blocks)) {
+      bk <- blocks[[j]]
+      sc <- as.matrix(ScoreSignatures_UCell(cnt[, bk, drop = FALSE], features = feats, chunk.size = ucell_chunk))
+      if (j == 1) {                                     # check: the published list alone gives the same scores as inside the big call
+        s1 <- as.matrix(ScoreSignatures_UCell(cnt[, bk, drop = FALSE], features = feats["real"], chunk.size = ucell_chunk))
+        diff_alone <- max(abs(s1[, 1] - sc[, 1]))
+        rm(s1)
+      }
+      rs <- rowsum(sc, group = pat[bk])
+      psum[rownames(rs), ] <- psum[rownames(rs), , drop = FALSE] + rs
+      tb <- table(pat[bk])
+      pcnt[names(tb)] <- pcnt[names(tb)] + as.vector(tb)
+      rm(sc, rs); invisible(gc())
+      cat("    block ", j, " of ", length(blocks), " done (", format(Sys.time(), "%H:%M:%S"), ")\n", sep = "")
+    }
+    pm      <- psum / pcnt                              # patient score of every list = mean cell score
+    auc_hi  <- auc_rank(pm, grp_u == "R")
+    auc_dir <- if (ex$direction == "higher") auc_hi else 1 - auc_hi
+    real    <- unname(auc_dir[1])
+    nul     <- unname(auc_dir[-1])
+
+    secs <- round(as.numeric(difftime(Sys.time(), t0, units = "secs")))
+    row  <- make_row(id, ex, nR, nN, k, length(present), real, nul, eng, diff_alone, secs)
+    one  <- data.frame(experiment = id, list = c("real", names(rand_feats)), kind = c("real", rep("random", n_random)),
+                       AUC_in_direction = unname(auc_dir), stringsAsFactors = FALSE)
+    out_f <- file.path(rc_dir, paper_of[[id]], paste0(tp, "_", ex$direction), paste0(dataset, "_", id, "_random_lists.csv"))
+    dir.create(dirname(out_f), showWarnings = FALSE, recursive = TRUE)
+    write.csv(one, out_f, row.names = FALSE)
+    saveRDS(list(sig = settings_sig, row = row, null = nul), work_file(id))
+
+    cat(sprintf("  %s: %d R / %d NR, %d of %d genes | AUC table %.4f, recomputed %.4f | random 95%%: %.3f to %.3f | p = %.3f | %d s\n",
+                id, nR, nN, k, length(present), eng$AUC, real, row$null_q025, row$null_q975, row$p_random, secs))
+    if (!isTRUE(row$matches)) cat("    WARNING: the recomputed AUC or the patient numbers differ from the results table\n")
+    if (is.finite(diff_alone) && diff_alone > 1e-8) cat("    WARNING: UCell scores of the published list change with the other lists (", diff_alone, ")\n", sep = "")
+    rm(psum, pm, feats, rand_feats, gsum, gene_mean, bin, pool, pool_bin, cells, blocks); invisible(gc())
+  }
+  rm(cnt, meta, rn, pat, oc, tm, ct); invisible(gc())
+}
+cat("\nDone.\n")
+```
+
+```{r summary}
+rows <- lapply(names(key_of), function(id) if (file.exists(work_file(id))) readRDS(work_file(id))$row else NULL)
+tab  <- do.call(rbind, rows)
+if (is.null(tab)) stop("No finished experiment yet. Run the chunk run first.")
+tab$q_BH <- p.adjust(tab$p_random, method = "BH")
+tab$side <- ifelse(is.na(tab$p_random), "not computed",
+             ifelse(tab$p_random <= 0.05, "beats random lists (paper's direction)",
+              ifelse(tab$p_opposite <= 0.05, "beats random lists (opposite direction)", "within random range")))
+tab_file <- file.path(rc_dir, paste0("random_control_", dataset, ".csv"))
+write.csv(tab, tab_file, row.names = FALSE)
+
+show <- tab
+for (v in c("AUC_table", "AUC_recomputed", "null_q025", "null_q975", "share_random_ge_cut_high")) show[[v]] <- round(show[[v]], 3)
+for (v in c("p_random", "p_opposite", "q_BH")) show[[v]] <- signif(show[[v]], 2)
+print(show[, c("experiment", "class", "in_sample", "responders", "non_responders", "AUC_table", "matches",
+               "null_q025", "null_q975", "share_random_ge_cut_high", "p_random", "q_BH", "side")], row.names = FALSE)
+
+ok <- !is.na(tab$p_random)
+cat("\nRECOMPUTE: ", sum(tab$matches, na.rm = TRUE), " of ", sum(ok), " experiments match the results table",
+    if (any(tab$matches %in% FALSE)) paste0(" (DIFFERENT: ", paste(tab$experiment[tab$matches %in% FALSE], collapse = ", "), ")") else "", "\n", sep = "")
+cat("Experiments with a random-list result: ", sum(ok), " (random lists per experiment: ", paste(unique(tab$n_random[ok]), collapse = ", "), ")\n", sep = "")
+cat("Published list beats the random lists (p_random <= 0.05): ", sum(tab$p_random <= 0.05, na.rm = TRUE), " of ", sum(ok),
+    "; chance alone gives about ", round(0.05 * sum(ok), 1), "\n", sep = "")
+cat("After correction for the number of experiments (q_BH <= 0.05): ", sum(tab$q_BH <= 0.05, na.rm = TRUE), " of ", sum(ok), "\n", sep = "")
+cat("Opposite side beats the random lists (p_opposite <= 0.05): ", sum(tab$p_opposite <= 0.05, na.rm = TRUE), " of ", sum(ok), "\n", sep = "")
+for (cl in c("Direct", "Indirect", "Proxy", "Our reading")) {
+  s <- ok & tab$class == cl
+  if (any(s)) cat("  ", cl, ": ", sum(tab$p_random[s] <= 0.05), " of ", sum(s), " beat the random lists\n", sep = "")
+}
+s <- ok & !tab$in_sample
+if (any(tab$in_sample)) cat("Without the in-sample rows (the paper's own data): ", sum(tab$p_random[s] <= 0.05), " of ", sum(s), "\n", sep = "")
+cat("Table saved:", normalizePath(tab_file, winslash = "/", mustWork = FALSE), "\n")
+```
+
+```{r plot}
+if (requireNamespace("ggplot2", quietly = TRUE)) {
+  library(ggplot2)
+  d <- tab[!is.na(tab$p_random), ]
+  d$class      <- factor(d$class, levels = c("Direct", "Indirect", "Proxy", "Our reading"))
+  d$experiment <- factor(d$experiment, levels = rev(d$experiment[order(d$class, d$experiment)]))
+  d$result     <- ifelse(d$side == "within random range", "within random range", "outside random range")
+  g <- ggplot(d, aes(y = experiment)) +
+    geom_linerange(aes(xmin = null_q025, xmax = null_q975), linewidth = 3, colour = "grey75") +
+    geom_vline(xintercept = 0.5, linetype = "dotted") +
+    geom_point(aes(x = AUC_recomputed, shape = result), size = 2.4) +
+    scale_shape_manual(values = c("within random range" = 1, "outside random range" = 16)) +
+    facet_grid(class ~ ., scales = "free_y", space = "free_y") +
+    labs(x = "AUC in the paper's direction (above 0.5 = as the paper says)", y = NULL, shape = NULL,
+         title = paste0("Published gene lists against ", unique(d$n_random)[1], " random lists (", dataset, ")"),
+         subtitle = "Grey bar: where 95% of random lists fall. Dot: the published list.") +
+    theme_bw(base_size = 9) + theme(legend.position = "bottom", strip.text.y = element_text(angle = 0))
+  png_file <- file.path(rc_dir, paste0("random_control_", dataset, ".png"))
+  tryCatch({
+    ggsave(png_file, g, width = 7.2, height = max(3, 0.2 * nrow(d) + 2), dpi = 300)
+    cat("Figure saved:", normalizePath(png_file, winslash = "/", mustWork = FALSE), "\n")
+  }, error = function(err) message("Figure not saved: ", conditionMessage(err)))
+  print(g)
+} else {
+  message("Package ggplot2 is not installed: no figure (the table is saved).")
+}
+```
